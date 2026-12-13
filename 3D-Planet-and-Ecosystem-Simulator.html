@@ -1,0 +1,2606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Aethelgard — Photorealistic 3D Planet Simulator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #02040a;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #f1f5f9;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+    canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      outline: none;
+    }
+
+    /* Glassmorphism HUD */
+    .glass-panel {
+      background: rgba(10, 15, 28, 0.68);
+      backdrop-filter: blur(16px) saturate(160%);
+      -webkit-backdrop-filter: blur(16px) saturate(160%);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    /* Custom Sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.22);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #f8fafc;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.8);
+      cursor: pointer;
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+      background: #7dd3fc;
+    }
+
+    /* Scrollbar for control drawer */
+    .custom-scroll::-webkit-scrollbar { width: 4px; }
+    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 4px; }
+
+    /* Loading overlay */
+    #loading-screen {
+      transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.8s ease;
+    }
+    .hud-transition {
+      transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease;
+    }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+  </style>
+
+  <!-- ES Module Import Map for Three.js & Addons -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://esm.sh/three@0.169.0",
+        "three/addons/": "https://esm.sh/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- WebGL Canvas Container -->
+  <div id="canvas-container"></div>
+
+  <!-- Loading Overlay -->
+  <div id="loading-screen" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#02040a]">
+    <div class="relative w-20 h-20 mb-6">
+      <div class="absolute inset-0 rounded-full border-2 border-sky-500/20"></div>
+      <div class="absolute inset-0 rounded-full border-t-2 border-sky-400 animate-spin"></div>
+      <div class="absolute inset-3 rounded-full bg-gradient-to-tr from-sky-600/30 to-emerald-400/30 blur-sm animate-pulse"></div>
+    </div>
+    <h1 class="text-xl font-semibold tracking-wider text-slate-100 uppercase">Synthesizing Biosphere</h1>
+    <p id="loading-status" class="mt-2 text-xs text-slate-400 mono">Generating tectonic elevation & biome maps...</p>
+  </div>
+
+  <!-- Top-Left Title & Telemetry Pill -->
+  <div id="hud-top-left" class="hud-transition fixed top-4 left-4 z-20 flex flex-col gap-2 max-w-[calc(100vw-2rem)]">
+    <div class="glass-panel rounded-2xl px-4 py-3 flex items-center gap-3.5">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 via-blue-600 to-indigo-800 flex items-center justify-center shadow-lg shadow-sky-500/20 shrink-0">
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 0 1 0 18M12 3a14.5 14.5 0 0 0 0 18" />
+        </svg>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <span id="planet-name-display" class="font-semibold text-sm tracking-wide text-white">AETHELGARD IV</span>
+          <span id="seed-badge" class="text-[10px] mono px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/25">SEED #4821</span>
+        </div>
+        <div class="flex items-center gap-3 text-[11px] text-slate-400 mt-0.5 mono">
+          <span id="telemetry-alt">ALT: 142.0 km</span>
+          <span>•</span>
+          <span id="telemetry-biome">ORBITAL SPACE</span>
+          <span class="hidden sm:inline">•</span>
+          <span id="telemetry-fps" class="hidden sm:inline text-emerald-400">60 FPS</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Creature / Biome Inspector Card (Visible when inspecting/following) -->
+    <div id="inspector-card" class="hidden glass-panel rounded-2xl p-4 w-80 border-l-4 border-l-emerald-400">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span id="insp-category" class="text-[10px] font-semibold uppercase tracking-widest text-emerald-400">TERRESTRIAL FAUNA</span>
+          <h3 id="insp-name" class="text-base font-semibold text-white mt-0.5">Sylvan Ridge Stag</h3>
+          <p id="insp-latin" class="text-xs italic text-slate-400">Cervus aethelgardensis</p>
+        </div>
+        <button id="btn-close-inspector" class="p-1.5 rounded-lg bg-slate-800/70 hover:bg-slate-700 text-slate-300 transition" title="Stop Following">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-700/50 text-xs">
+        <div>
+          <span class="text-slate-400 block text-[10px]">HABITAT</span>
+          <span id="insp-biome" class="text-slate-200 font-medium">Temperate Forest</span>
+        </div>
+        <div>
+          <span class="text-slate-400 block text-[10px]">DIET & ROLE</span>
+          <span id="insp-diet" class="text-slate-200 font-medium">Herbivore / Grazer</span>
+        </div>
+        <div class="col-span-2">
+          <span class="text-slate-400 block text-[10px]">OBSERVED BEHAVIOR</span>
+          <span id="insp-behavior" class="text-sky-300 font-medium">Foraging along alpine meadow ridge</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-Right Quick Actions & Collapse Toggle -->
+  <div class="fixed top-4 right-4 z-30 flex items-center gap-2">
+    <button id="btn-toggle-hud" class="glass-panel hover:bg-slate-800/80 text-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 transition cursor-pointer" title="Toggle HUD Visibility (H)">
+      <svg id="icon-eye" class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+      </svg>
+      <span class="hidden sm:inline">HUD</span>
+    </button>
+    <button id="btn-toggle-panel" class="glass-panel hover:bg-slate-800/80 text-slate-200 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 transition cursor-pointer">
+      <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/>
+      </svg>
+      <span>Controls</span>
+    </button>
+  </div>
+
+  <!-- Right Collapsible Control Drawer -->
+  <aside id="control-drawer" class="hud-transition fixed top-16 right-4 z-20 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-9.5rem)] overflow-y-auto custom-scroll glass-panel rounded-2xl p-4 flex flex-col gap-4">
+    <!-- World Generator Presets -->
+    <div>
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">World Genesis</span>
+        <button id="btn-randomize" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/30 text-sky-300 text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          New Seed
+        </button>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <button data-preset="terra" class="preset-btn active px-2.5 py-2 rounded-xl text-left text-xs font-medium bg-sky-500/25 border border-sky-400/50 text-white transition cursor-pointer">
+          🌍 Terra Eden
+        </button>
+        <button data-preset="archipelago" class="preset-btn px-2.5 py-2 rounded-xl text-left text-xs font-medium bg-slate-800/50 hover:bg-slate-800 border border-slate-700/60 text-slate-300 transition cursor-pointer">
+          🏝️ Archipelago
+        </button>
+        <button data-preset="alpine" class="preset-btn px-2.5 py-2 rounded-xl text-left text-xs font-medium bg-slate-800/50 hover:bg-slate-800 border border-slate-700/60 text-slate-300 transition cursor-pointer">
+          🏔️ Alpine World
+        </button>
+        <button data-preset="biolum" class="preset-btn px-2.5 py-2 rounded-xl text-left text-xs font-medium bg-slate-800/50 hover:bg-slate-800 border border-slate-700/60 text-slate-300 transition cursor-pointer">
+          ✨ Bioluminescent
+        </button>
+      </div>
+    </div>
+
+    <!-- Atmosphere, Sun & Ocean -->
+    <div class="space-y-3 pt-3 border-t border-slate-700/50">
+      <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">Atmosphere & Cosmos</span>
+
+      <div>
+        <div class="flex justify-between text-xs mb-1">
+          <span class="text-slate-300">Solar Orbit Speed</span>
+          <span id="val-sun-speed" class="mono text-sky-300">1.0x</span>
+        </div>
+        <input id="slider-sun-speed" type="range" min="0" max="5" step="0.1" value="0.6" />
+      </div>
+
+      <div>
+        <div class="flex justify-between text-xs mb-1">
+          <span class="text-slate-300">Solar Angle (Time of Day)</span>
+          <span id="val-sun-angle" class="mono text-sky-300">35°</span>
+        </div>
+        <input id="slider-sun-angle" type="range" min="0" max="360" step="1" value="35" />
+      </div>
+
+      <div>
+        <div class="flex justify-between text-xs mb-1">
+          <span class="text-slate-300">Ocean Sea Level</span>
+          <span id="val-ocean" class="mono text-sky-300">0.00</span>
+        </div>
+        <input id="slider-ocean" type="range" min="-0.45" max="0.45" step="0.01" value="0.00" />
+      </div>
+
+      <div>
+        <div class="flex justify-between text-xs mb-1">
+          <span class="text-slate-300">Cloud Coverage</span>
+          <span id="val-clouds" class="mono text-sky-300">52%</span>
+        </div>
+        <input id="slider-clouds" type="range" min="0" max="1" step="0.02" value="0.52" />
+      </div>
+
+      <div>
+        <div class="flex justify-between text-xs mb-1">
+          <span class="text-slate-300">Stars & Galaxies Luminance</span>
+          <span id="val-cosmos" class="mono text-sky-300">1.2x</span>
+        </div>
+        <input id="slider-cosmos" type="range" min="0.2" max="2.5" step="0.05" value="1.2" />
+      </div>
+    </div>
+
+    <!-- Biosphere Density -->
+    <div class="space-y-3 pt-3 border-t border-slate-700/50">
+      <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">Procedural Biosphere</span>
+
+      <div>
+        <div class="flex justify-between text-xs mb-1">
+          <span class="text-slate-300">Flora Density (Trees & Palms)</span>
+          <span id="val-flora" class="mono text-emerald-400">100%</span>
+        </div>
+        <input id="slider-flora" type="range" min="0" max="1" step="0.05" value="1" />
+      </div>
+
+      <div>
+        <div class="flex justify-between text-xs mb-1">
+          <span class="text-slate-300">Fauna Population</span>
+          <span id="val-fauna" class="mono text-emerald-400">100%</span>
+        </div>
+        <input id="slider-fauna" type="range" min="0" max="1" step="0.05" value="1" />
+      </div>
+
+      <!-- Creature Camera Trackers -->
+      <div class="pt-1">
+        <span class="text-[10px] text-slate-400 block mb-1.5">TRACK PROCEDURAL FAUNA (OR CLICK IN 3D)</span>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button id="btn-follow-herd" class="px-2 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/30 text-emerald-300 text-[11px] font-medium transition cursor-pointer">
+            🦌 Herd
+          </button>
+          <button id="btn-follow-bird" class="px-2 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/30 text-sky-300 text-[11px] font-medium transition cursor-pointer">
+            🦅 Flock
+          </button>
+          <button id="btn-follow-whale" class="px-2 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/30 border border-indigo-400/30 text-indigo-300 text-[11px] font-medium transition cursor-pointer">
+            🐋 Whale
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation Hints -->
+    <div class="pt-3 border-t border-slate-700/50 text-[11px] text-slate-400 space-y-1">
+      <div class="flex justify-between"><span>Orbit / Look</span><span class="mono text-slate-300">Left Drag</span></div>
+      <div class="flex justify-between"><span>Zoom Space ↔ Ground</span><span class="mono text-slate-300">Scroll / Pinch</span></div>
+      <div class="flex justify-between"><span>Free-Fly / Walk</span><span class="mono text-slate-300">W A S D + Q/E</span></div>
+      <div class="flex justify-between"><span>Boost Speed</span><span class="mono text-slate-300">Shift</span></div>
+    </div>
+  </aside>
+
+  <!-- Bottom Camera Mode Dock -->
+  <div id="hud-bottom" class="hud-transition fixed bottom-4 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-1.5rem)]">
+    <div class="glass-panel rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto">
+      <button data-cam="orbit" class="cam-mode-btn active px-3.5 py-2 rounded-xl text-xs font-medium bg-sky-500 text-slate-950 shadow-lg shadow-sky-500/30 flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a15 15 0 0 1 0 18"/></svg>
+        Space Orbit
+      </button>
+      <button data-cam="freefly" class="cam-mode-btn px-3.5 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800/70 flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
+        Free-Fly Drone
+      </button>
+      <button data-cam="surface" class="cam-mode-btn px-3.5 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800/70 flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 20h18L14 7l-4 7-3-4-4 10z"/></svg>
+        Surface Explorer
+      </button>
+      <button id="btn-dive-forest" class="px-3.5 py-2 rounded-xl text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 border border-emerald-500/25 flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer" title="Smoothly descend to a scenic forest & coastline">
+        🌲 Dive to Canopy
+      </button>
+    </div>
+  </div>
+
+  <!-- On-screen Touch D-Pad for Mobile Free-Fly / Surface Exploration -->
+  <div id="mobile-controls" class="md:hidden fixed bottom-20 left-4 z-20 flex flex-col gap-1.5 opacity-80">
+    <div class="flex justify-center">
+      <button data-key="KeyW" class="touch-key w-10 h-10 rounded-xl glass-panel flex items-center justify-center text-slate-200 active:bg-sky-500/40">▲</button>
+    </div>
+    <div class="flex gap-1.5">
+      <button data-key="KeyA" class="touch-key w-10 h-10 rounded-xl glass-panel flex items-center justify-center text-slate-200 active:bg-sky-500/40">◀</button>
+      <button data-key="KeyS" class="touch-key w-10 h-10 rounded-xl glass-panel flex items-center justify-center text-slate-200 active:bg-sky-500/40">▼</button>
+      <button data-key="KeyD" class="touch-key w-10 h-10 rounded-xl glass-panel flex items-center justify-center text-slate-200 active:bg-sky-500/40">▶</button>
+    </div>
+  </div>
+
+  <!-- Main Application Script -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+    // =========================================================================
+    // 1. DETERMINISTIC SEEDED PRNG & 3D SIMPLEX / FBM NOISE ENGINE
+    // =========================================================================
+    class SeededRandom {
+      constructor(seed = 4821) {
+        this.seed = seed % 2147483647;
+        if (this.seed <= 0) this.seed += 2147483646;
+      }
+      next() {
+        return (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
+      }
+      range(min, max) {
+        return min + this.next() * (max - min);
+      }
+    }
+
+    // Fast 3D Simplex Noise implementation for seamless spherical terrain
+    class SimplexNoise3D {
+      constructor(seed = 4821) {
+        const rng = new SeededRandom(seed);
+        this.perm = new Uint8Array(512);
+        this.permMod12 = new Uint8Array(512);
+        const p = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) p[i] = i;
+        for (let i = 255; i > 0; i--) {
+          const j = Math.floor(rng.next() * (i + 1));
+          const tmp = p[i]; p[i] = p[j]; p[j] = tmp;
+        }
+        for (let i = 0; i < 512; i++) {
+          this.perm[i] = p[i & 255];
+          this.permMod12[i] = this.perm[i] % 12;
+        }
+        this.grad3 = new Float32Array([
+          1,1,0, -1,1,0, 1,-1,0, -1,-1,0,
+          1,0,1, -1,0,1, 1,0,-1, -1,0,-1,
+          0,1,1, 0,-1,1, 0,1,-1, 0,-1,-1
+        ]);
+      }
+
+      noise3D(xin, yin, zin) {
+        const F3 = 1.0 / 3.0;
+        const G3 = 1.0 / 6.0;
+        let n0, n1, n2, n3;
+        const s = (xin + yin + zin) * F3;
+        const i = Math.floor(xin + s);
+        const j = Math.floor(yin + s);
+        const k = Math.floor(zin + s);
+        const t = (i + j + k) * G3;
+        const X0 = i - t, Y0 = j - t, Z0 = k - t;
+        const x0 = xin - X0, y0 = yin - Y0, z0 = zin - Z0;
+
+        let i1, j1, k1, i2, j2, k2;
+        if (x0 >= y0) {
+          if (y0 >= z0) { i1=1; j1=0; k1=0; i2=1; j2=1; k2=0; }
+          else if (x0 >= z0) { i1=1; j1=0; k1=0; i2=1; j2=0; k2=1; }
+          else { i1=0; j1=0; k1=1; i2=1; j2=0; k2=1; }
+        } else {
+          if (y0 < z0) { i1=0; j1=0; k1=1; i2=0; j2=1; k2=1; }
+          else if (x0 < z0) { i1=0; j1=1; k1=0; i2=0; j2=1; k2=1; }
+          else { i1=0; j1=1; k1=0; i2=1; j2=1; k2=0; }
+        }
+
+        const x1 = x0 - i1 + G3, y1 = y0 - j1 + G3, z1 = z0 - k1 + G3;
+        const x2 = x0 - i2 + 2.0 * G3, y2 = y0 - j2 + 2.0 * G3, z2 = z0 - k2 + 2.0 * G3;
+        const x3 = x0 - 1.0 + 3.0 * G3, y3 = y0 - 1.0 + 3.0 * G3, z3 = z0 - 1.0 + 3.0 * G3;
+
+        const ii = i & 255, jj = j & 255, kk = k & 255;
+        const gi0 = this.permMod12[ii + this.perm[jj + this.perm[kk]]] * 3;
+        const gi1 = this.permMod12[ii + i1 + this.perm[jj + j1 + this.perm[kk + k1]]] * 3;
+        const gi2 = this.permMod12[ii + i2 + this.perm[jj + j2 + this.perm[kk + k2]]] * 3;
+        const gi3 = this.permMod12[ii + 1 + this.perm[jj + 1 + this.perm[kk + 1]]] * 3;
+
+        let t0 = 0.6 - x0*x0 - y0*y0 - z0*z0;
+        n0 = t0 < 0 ? 0.0 : (t0 *= t0, t0 * t0 * (this.grad3[gi0]*x0 + this.grad3[gi0+1]*y0 + this.grad3[gi0+2]*z0));
+
+        let t1 = 0.6 - x1*x1 - y1*y1 - z1*z1;
+        n1 = t1 < 0 ? 0.0 : (t1 *= t1, t1 * t1 * (this.grad3[gi1]*x1 + this.grad3[gi1+1]*y1 + this.grad3[gi1+2]*z1));
+
+        let t2 = 0.6 - x2*x2 - y2*y2 - z2*z2;
+        n2 = t2 < 0 ? 0.0 : (t2 *= t2, t2 * t2 * (this.grad3[gi2]*x2 + this.grad3[gi2+1]*y2 + this.grad3[gi2+2]*z2));
+
+        let t3 = 0.6 - x3*x3 - y3*y3 - z3*z3;
+        n3 = t3 < 0 ? 0.0 : (t3 *= t3, t3 * t3 * (this.grad3[gi3]*x3 + this.grad3[gi3+1]*y3 + this.grad3[gi3+2]*z3));
+
+        return 32.0 * (n0 + n1 + n2 + n3);
+      }
+
+      fbm(x, y, z, octaves = 6, lacunarity = 2.05, gain = 0.5) {
+        let sum = 0.0;
+        let amp = 0.5;
+        let freq = 1.0;
+        let norm = 0.0;
+        for (let i = 0; i < octaves; i++) {
+          sum += amp * this.noise3D(x * freq, y * freq, z * freq);
+          norm += amp;
+          freq *= lacunarity;
+          amp *= gain;
+        }
+        return sum / norm;
+      }
+
+      ridged(x, y, z, octaves = 5, lacunarity = 2.15, gain = 0.52) {
+        let sum = 0.0;
+        let amp = 0.5;
+        let freq = 1.0;
+        let weight = 1.0;
+        for (let i = 0; i < octaves; i++) {
+          let signal = 1.0 - Math.abs(this.noise3D(x * freq, y * freq, z * freq));
+          signal = signal * signal * weight;
+          weight = Math.max(0.0, Math.min(1.0, signal * 2.0));
+          sum += signal * amp;
+          freq *= lacunarity;
+          amp *= gain;
+        }
+        return sum;
+      }
+    }
+
+    // =========================================================================
+    // 2. PLANET CONFIGURATION & PRESETS
+    // =========================================================================
+    const PLANET_RADIUS = 24.0;
+    const MAX_TERRAIN_HEIGHT = 2.65;
+    const ATMOSPHERE_RADIUS = 26.6;
+    const CLOUD_RADIUS = 24.95;
+
+    const PRESETS = {
+      terra: {
+        name: 'AETHELGARD IV',
+        continentFreq: 1.35,
+        mountainScale: 1.05,
+        seaOffset: 0.0,
+        moistureBias: 0.05,
+        polarScale: 1.0,
+        atmosphereDay: new THREE.Color(0x3898ff),
+        atmosphereSunset: new THREE.Color(0xff6b2b),
+        oceanShallow: new THREE.Color(0x0ea5e9),
+        oceanDeep: new THREE.Color(0x031936),
+        bioluminescent: false,
+        cloudCoverage: 0.52
+      },
+      archipelago: {
+        name: 'PELAGIA PRIME',
+        continentFreq: 2.35,
+        mountainScale: 0.85,
+        seaOffset: 0.14,
+        moistureBias: 0.25,
+        polarScale: 0.45,
+        atmosphereDay: new THREE.Color(0x22d3ee),
+        atmosphereSunset: new THREE.Color(0xf97316),
+        oceanShallow: new THREE.Color(0x14b8a6),
+        oceanDeep: new THREE.Color(0x042f49),
+        bioluminescent: false,
+        cloudCoverage: 0.44
+      },
+      alpine: {
+        name: 'VALDRIS MAJOR',
+        continentFreq: 1.15,
+        mountainScale: 1.48,
+        seaOffset: -0.12,
+        moistureBias: -0.08,
+        polarScale: 1.45,
+        atmosphereDay: new THREE.Color(0x60a5fa),
+        atmosphereSunset: new THREE.Color(0xfb7185),
+        oceanShallow: new THREE.Color(0x0284c7),
+        oceanDeep: new THREE.Color(0x08162e),
+        bioluminescent: false,
+        cloudCoverage: 0.58
+      },
+      biolum: {
+        name: 'NYX PANDORA',
+        continentFreq: 1.55,
+        mountainScale: 1.2,
+        seaOffset: 0.03,
+        moistureBias: 0.3,
+        polarScale: 0.65,
+        atmosphereDay: new THREE.Color(0x34d399),
+        atmosphereSunset: new THREE.Color(0xc084fc),
+        oceanShallow: new THREE.Color(0x06b6d4),
+        oceanDeep: new THREE.Color(0x090d29),
+        bioluminescent: true,
+        cloudCoverage: 0.48
+      }
+    };
+
+    const state = {
+      seed: 4821,
+      presetKey: 'terra',
+      sunAngle: 35 * (Math.PI / 180),
+      sunSpeed: 0.6,
+      seaLevelOffset: 0.0,
+      cloudCoverage: 0.52,
+      cosmosIntensity: 1.2,
+      floraDensity: 1.0,
+      faunaDensity: 1.0,
+      cameraMode: 'orbit', // 'orbit' | 'freefly' | 'surface' | 'follow'
+      followedCreature: null,
+      hudVisible: true,
+      panelOpen: true
+    };
+
+    // =========================================================================
+    // 3. THREE.JS SCENE, RENDERER, POST-PROCESSING & LIGHTS
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      logarithmicDepthBuffer: true
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x010206);
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.04, 3000);
+    camera.position.set(0, 18, 66);
+
+    // Post-processing pipeline (Subtle HDR Bloom for sun corona, stars, galaxies & bioluminescence)
+    const composer = new EffectComposer(renderer);
+    const renderPass = new RenderPass(scene, camera);
+    composer.addPass(renderPass);
+
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.42, // strength
+      0.65, // radius
+      0.86  // threshold
+    );
+    composer.addPass(bloomPass);
+
+    const outputPass = new OutputPass();
+    composer.addPass(outputPass);
+
+    // OrbitControls
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.055;
+    controls.minDistance = PLANET_RADIUS + 0.35;
+    controls.maxDistance = 260;
+    controls.rotateSpeed = 0.65;
+    controls.zoomSpeed = 0.9;
+    controls.panSpeed = 0.7;
+
+    // Directional Sun Light + Subtle Galactic Rim / Hemisphere Fill
+    const sunLight = new THREE.DirectionalLight(0xfff6e8, 3.3);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 20;
+    sunLight.shadow.camera.far = 140;
+    const shadowBound = 32;
+    sunLight.shadow.camera.left = -shadowBound;
+    sunLight.shadow.camera.right = shadowBound;
+    sunLight.shadow.camera.top = shadowBound;
+    sunLight.shadow.camera.bottom = -shadowBound;
+    sunLight.shadow.bias = -0.0004;
+    scene.add(sunLight);
+
+    // Subtle cosmic starlight ambient bounce so night-side silhouettes remain sculptural
+    const hemiLight = new THREE.HemisphereLight(0x2a4570, 0x090d16, 0.24);
+    scene.add(hemiLight);
+
+    // Visible Sun Corona & Flare Sprite in Space
+    const sunGroup = new THREE.Group();
+    scene.add(sunGroup);
+
+    function createSunCoronaTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(256, 256, 0, 256, 256, 256);
+      g.addColorStop(0.0, 'rgba(255, 255, 252, 1.0)');
+      g.addColorStop(0.08, 'rgba(255, 245, 215, 0.95)');
+      g.addColorStop(0.22, 'rgba(255, 195, 110, 0.45)');
+      g.addColorStop(0.5, 'rgba(255, 140, 50, 0.12)');
+      g.addColorStop(1.0, 'rgba(255, 100, 20, 0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 512, 512);
+      return new THREE.CanvasTexture(c);
+    }
+    const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: createSunCoronaTexture(),
+      color: 0xfff5e0,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    }));
+    sunSprite.scale.set(95, 95, 1);
+    sunGroup.add(sunSprite);
+
+    const sunDirection = new THREE.Vector3(1, 0.35, 0.8).normalize();
+    function updateSunPosition() {
+      const r = 420;
+      sunDirection.set(
+        Math.cos(state.sunAngle) * 0.92,
+        Math.sin(state.sunAngle * 0.5) * 0.38,
+        Math.sin(state.sunAngle) * 0.92
+      ).normalize();
+      sunLight.position.copy(sunDirection).multiplyScalar(85);
+      sunGroup.position.copy(sunDirection).multiplyScalar(r);
+    }
+    updateSunPosition();
+
+    // =========================================================================
+    // 4. DEEP SPACE BACKDROP: MULTI-SPECTRAL STARS, MILKY WAY & 3D GALAXIES
+    // =========================================================================
+    const cosmosGroup = new THREE.Group();
+    scene.add(cosmosGroup);
+
+    // 4A. Milky Way Galactic Band & Nebula Sky Sphere
+    const milkyWayMaterial = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        uIntensity: { value: state.cosmosIntensity },
+        uTime: { value: 0 }
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vDir;
+        uniform float uIntensity;
+        uniform float uTime;
+
+        float hash(vec3 p) {
+          p = fract(p * 0.3183099 + 0.1);
+          p *= 17.0;
+          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+        }
+
+        float noise(vec3 x) {
+          vec3 i = floor(x);
+          vec3 f = fract(x);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
+                mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+            mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+                mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
+            f.z
+          );
+        }
+
+        float fbm(vec3 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 6; i++) {
+            v += a * noise(p);
+            p = p * 2.04 + vec3(13.1, 7.7, 5.3);
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          // Tilt galactic plane
+          vec3 d = normalize(vDir);
+          float angle = 0.52;
+          mat2 rot = mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
+          d.xy = rot * d.xy;
+          d.yz = rot * d.yz;
+
+          float band = exp(-pow(d.y * 4.2, 2.0));
+          float n1 = fbm(d * 3.5);
+          float n2 = fbm(d * 9.0 + vec3(4.2));
+          float dust = smoothstep(0.36, 0.68, fbm(d * 6.5 - vec3(2.1)));
+
+          // Rich nebula hues (warm galactic core gold, cyan-blue arms, magenta hydrogen regions)
+          vec3 coreGold = vec3(1.0, 0.78, 0.52);
+          vec3 armBlue = vec3(0.24, 0.48, 0.95);
+          vec3 nebulaViolet = vec3(0.68, 0.26, 0.78);
+
+          vec3 col = mix(armBlue, coreGold, smoothstep(0.35, 0.85, n1));
+          col = mix(col, nebulaViolet, smoothstep(0.55, 0.9, n2) * 0.65);
+
+          float glow = band * (0.28 + 0.85 * n1 * n2);
+          glow *= (1.0 - dust * 0.68 * band);
+
+          // Micro star dust sparkle inside Milky Way
+          float microStars = pow(noise(d * 210.0), 18.0) * band * 2.5;
+
+          vec3 finalColor = (col * glow * 0.55 + vec3(0.95, 0.92, 1.0) * microStars) * uIntensity;
+          gl_FragColor = vec4(finalColor, 1.0);
+        }
+      `
+    });
+    const skySphere = new THREE.Mesh(new THREE.SphereGeometry(1400, 48, 48), milkyWayMaterial);
+    cosmosGroup.add(skySphere);
+
+    // 4B. Multi-Spectral 3D Starfield (9,000 stars with O, B, A, F, G, K, M spectral tints)
+    const starCount = 9000;
+    const starPositions = new Float32Array(starCount * 3);
+    const starColors = new Float32Array(starCount * 3);
+    const starSizes = new Float32Array(starCount);
+    const starPhases = new Float32Array(starCount);
+
+    const spectralPalette = [
+      new THREE.Color(0x9bb0ff), // O-type blue
+      new THREE.Color(0xaabfff), // B-type blue-white
+      new THREE.Color(0xcad7ff), // A-type white
+      new THREE.Color(0xf8f7ff), // F-type yellow-white
+      new THREE.Color(0xfff4ea), // G-type solar yellow
+      new THREE.Color(0xffd2a1), // K-type orange
+      new THREE.Color(0xff9c6e)  // M-type red giant
+    ];
+
+    const starRng = new SeededRandom(99173);
+    for (let i = 0; i < starCount; i++) {
+      // Concentrate 45% of stars slightly closer to the galactic plane
+      const u = starRng.next() * 2 - 1;
+      const theta = starRng.next() * Math.PI * 2;
+      const isGalactic = starRng.next() < 0.45;
+      const yVal = isGalactic ? u * 0.35 : u;
+      const rHoriz = Math.sqrt(Math.max(0, 1 - yVal * yVal));
+      const dist = starRng.range(750, 1320);
+
+      let x = rHoriz * Math.cos(theta) * dist;
+      let y = yVal * dist;
+      let z = rHoriz * Math.sin(theta) * dist;
+
+      // Tilt to match Milky Way
+      const ty = y * Math.cos(0.52) - x * Math.sin(0.52);
+      const tx = y * Math.sin(0.52) + x * Math.cos(0.52);
+      x = tx; y = ty;
+
+      starPositions[i * 3] = x;
+      starPositions[i * 3 + 1] = y;
+      starPositions[i * 3 + 2] = z;
+
+      const c = spectralPalette[Math.floor(starRng.next() * spectralPalette.length)];
+      const brightness = starRng.range(0.55, 1.35);
+      starColors[i * 3] = c.r * brightness;
+      starColors[i * 3 + 1] = c.g * brightness;
+      starColors[i * 3 + 2] = c.b * brightness;
+
+      // Power-law star magnitudes (many small stars, rare bright supergiants)
+      starSizes[i] = Math.pow(starRng.next(), 4.2) * 5.2 + 1.1;
+      starPhases[i] = starRng.range(0, Math.PI * 2);
+    }
+
+    const starGeom = new THREE.BufferGeometry();
+    starGeom.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    starGeom.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+    starGeom.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
+    starGeom.setAttribute('aPhase', new THREE.BufferAttribute(starPhases, 1));
+
+    const starMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uIntensity: { value: state.cosmosIntensity },
+        uPixelRatio: { value: renderer.getPixelRatio() }
+      },
+      vertexShader: `
+        attribute vec3 color;
+        attribute float aSize;
+        attribute float aPhase;
+        varying vec3 vColor;
+        varying float vTwinkle;
+        uniform float uTime;
+        uniform float uPixelRatio;
+        void main() {
+          vColor = color;
+          vTwinkle = 0.82 + 0.18 * sin(uTime * 2.2 + aPhase);
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = aSize * uPixelRatio * (680.0 / -mvPosition.z);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vColor;
+        varying float vTwinkle;
+        uniform float uIntensity;
+        void main() {
+          vec2 uv = gl_PointCoord - 0.5;
+          float d = length(uv) * 2.0;
+          if (d > 1.0) discard;
+          // Crisp star core + airy diffraction halo
+          float core = exp(-d * d * 9.0);
+          float halo = pow(max(0.0, 1.0 - d), 3.0) * 0.45;
+          // Subtle 4-point diffraction spikes on bright stars
+          float spike = (exp(-abs(uv.x) * 28.0) * exp(-abs(uv.y) * 5.0) +
+                         exp(-abs(uv.y) * 28.0) * exp(-abs(uv.x) * 5.0)) * 0.35;
+          float alpha = (core + halo + spike) * vTwinkle;
+          gl_FragColor = vec4(vColor * uIntensity * 1.45, alpha);
+        }
+      `
+    });
+    const starField = new THREE.Points(starGeom, starMat);
+    cosmosGroup.add(starField);
+
+    // 4C. Distant Procedural 3D Spiral & Elliptical Galaxies
+    const galaxyMaterials = [];
+    function createDistantGalaxy({ position, rotation, scale, coreColor, armColor, arms = 2, seed = 101 }) {
+      const count = 2600;
+      const pos = new Float32Array(count * 3);
+      const col = new Float32Array(count * 3);
+      const sizes = new Float32Array(count);
+      const rng = new SeededRandom(seed);
+
+      const cCore = new THREE.Color(coreColor);
+      const cArm = new THREE.Color(armColor);
+      const cDust = new THREE.Color(0x93c5fd);
+
+      for (let i = 0; i < count; i++) {
+        const isBulge = i < count * 0.28;
+        let x, y, z, mixT;
+        if (isBulge) {
+          const r = Math.pow(rng.next(), 1.8) * 0.28;
+          const theta = rng.next() * Math.PI * 2;
+          const phi = Math.acos(2 * rng.next() - 1);
+          x = r * Math.sin(phi) * Math.cos(theta);
+          y = r * Math.cos(phi) * 0.42;
+          z = r * Math.sin(phi) * Math.sin(theta);
+          mixT = 0.0;
+        } else {
+          const radius = Math.pow(rng.next(), 0.75) * 1.0;
+          const armIndex = i % arms;
+          const baseAngle = (armIndex / arms) * Math.PI * 2;
+          const spinAngle = radius * 4.6;
+          const scatter = (rng.next() - 0.5) * (0.48 * (1.15 - radius * 0.5));
+          const angle = baseAngle + spinAngle + scatter;
+          x = Math.cos(angle) * radius;
+          z = Math.sin(angle) * radius;
+          y = (rng.next() - 0.5) * 0.07 * (1.0 - radius * 0.6);
+          mixT = Math.min(1.0, radius * 1.15);
+        }
+
+        pos[i * 3] = x * scale;
+        pos[i * 3 + 1] = y * scale;
+        pos[i * 3 + 2] = z * scale;
+
+        const c = cCore.clone().lerp(cArm, mixT);
+        if (!isBulge && rng.next() < 0.25) c.lerp(cDust, 0.5);
+        const lum = isBulge ? 1.5 : rng.range(0.6, 1.25);
+
+        col[i * 3] = c.r * lum;
+        col[i * 3 + 1] = c.g * lum;
+        col[i * 3 + 2] = c.b * lum;
+        sizes[i] = isBulge ? rng.range(2.2, 4.5) : rng.range(1.4, 3.2);
+      }
+
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geom.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geom.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+
+      const mat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: {
+          uIntensity: { value: state.cosmosIntensity },
+          uPixelRatio: { value: renderer.getPixelRatio() }
+        },
+        vertexShader: `
+          attribute vec3 color;
+          attribute float aSize;
+          varying vec3 vColor;
+          uniform float uPixelRatio;
+          void main() {
+            vColor = color;
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            gl_PointSize = aSize * uPixelRatio * (750.0 / -mv.z);
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vColor;
+          uniform float uIntensity;
+          void main() {
+            float d = length(gl_PointCoord - 0.5) * 2.0;
+            if (d > 1.0) discard;
+            float a = exp(-d * d * 4.5) * 0.65;
+            gl_FragColor = vec4(vColor * uIntensity, a);
+          }
+        `
+      });
+      galaxyMaterials.push(mat);
+
+      const pts = new THREE.Points(geom, mat);
+      pts.position.copy(position);
+      pts.rotation.set(rotation.x, rotation.y, rotation.z);
+      cosmosGroup.add(pts);
+      return pts;
+    }
+
+    const galaxies = [
+      // Grand Andromeda-like Spiral Galaxy
+      createDistantGalaxy({
+        position: new THREE.Vector3(-420, 195, -560),
+        rotation: new THREE.Euler(0.85, 0.3, -0.45),
+        scale: 125,
+        coreColor: 0xffe4b5,
+        armColor: 0x60a5fa,
+        arms: 2,
+        seed: 303
+      }),
+      // Pinwheel Violet-Gold Galaxy
+      createDistantGalaxy({
+        position: new THREE.Vector3(520, -140, -480),
+        rotation: new THREE.Euler(-0.55, 0.7, 0.35),
+        scale: 95,
+        coreColor: 0xfde68a,
+        armColor: 0xc084fc,
+        arms: 3,
+        seed: 707
+      }),
+      // Distant Cyan-Emerald Barred Spiral
+      createDistantGalaxy({
+        position: new THREE.Vector3(-280, -290, 580),
+        rotation: new THREE.Euler(1.1, -0.4, 0.2),
+        scale: 88,
+        coreColor: 0xfef3c7,
+        armColor: 0x2dd4bf,
+        arms: 2,
+        seed: 909
+      }),
+      // High-inclination Triangulum-style Galaxy
+      createDistantGalaxy({
+        position: new THREE.Vector3(380, 320, 440),
+        rotation: new THREE.Euler(0.35, 0.5, 0.8),
+        scale: 78,
+        coreColor: 0xffedd5,
+        armColor: 0x818cf8,
+        arms: 4,
+        seed: 1212
+      })
+    ];
+
+    // 4D. Cratered Orbiting Moon
+    const moonGroup = new THREE.Group();
+    scene.add(moonGroup);
+    const moonNoise = new SimplexNoise3D(777);
+    const moonGeom = new THREE.IcosahedronGeometry(3.4, 5);
+    const moonPos = moonGeom.attributes.position;
+    for (let i = 0; i < moonPos.count; i++) {
+      const vx = moonPos.getX(i), vy = moonPos.getY(i), vz = moonPos.getZ(i);
+      const len = Math.hypot(vx, vy, vz);
+      const nx = vx / len, ny = vy / len, nz = vz / len;
+      const mare = moonNoise.fbm(nx * 2.2, ny * 2.2, nz * 2.2, 4);
+      const crater = Math.abs(moonNoise.noise3D(nx * 7.5, ny * 7.5, nz * 7.5));
+      const disp = 3.4 + mare * 0.14 - Math.pow(1.0 - crater, 3.0) * 0.12;
+      moonPos.setXYZ(i, nx * disp, ny * disp, nz * disp);
+    }
+    moonGeom.computeVertexNormals();
+    const moonMesh = new THREE.Mesh(
+      moonGeom,
+      new THREE.MeshStandardMaterial({
+        color: 0x9ca3af,
+        roughness: 0.94,
+        metalness: 0.02
+      })
+    );
+    moonMesh.position.set(68, 14, -42);
+    moonGroup.add(moonMesh);
+
+    // =========================================================================
+    // 5. PROCEDURAL PLANET: TERRAIN, BIOMES, OCEAN, CLOUDS & ATMOSPHERE
+    // =========================================================================
+    const planetRoot = new THREE.Group();
+    scene.add(planetRoot);
+
+    let terrainNoise = new SimplexNoise3D(state.seed);
+    let detailNoise = new SimplexNoise3D(state.seed + 1337);
+    let moistureNoise = new SimplexNoise3D(state.seed + 7919);
+
+    // Compute exact terrain elevation (relative to PLANET_RADIUS) for any unit normal
+    function evaluateTerrainHeight(nx, ny, nz) {
+      const p = PRESETS[state.presetKey];
+      const f = p.continentFreq;
+
+      // Continental plates + domain warping
+      const warpX = terrainNoise.fbm(nx * 1.4, ny * 1.4, nz * 1.4, 3) * 0.35;
+      const warpY = terrainNoise.fbm(nx * 1.4 + 5.2, ny * 1.4, nz * 1.4, 3) * 0.35;
+      const warpZ = terrainNoise.fbm(nx * 1.4, ny * 1.4 + 5.2, nz * 1.4, 3) * 0.35;
+
+      const continent = terrainNoise.fbm((nx + warpX) * f, (ny + warpY) * f, (nz + warpZ) * f, 6);
+      // Ridged multifractal mountain chains rising above continents
+      const ridge = terrainNoise.ridged((nx + warpX) * 2.6, (ny + warpY) * 2.6, (nz + warpZ) * 2.6, 5);
+      const micro = detailNoise.fbm(nx * 14.0, ny * 14.0, nz * 14.0, 4) * 0.06;
+
+      let h = continent * 1.15 - p.seaOffset;
+      if (h > -0.05) {
+        const landMask = Math.max(0, Math.min(1, (h + 0.05) * 2.4));
+        h += Math.pow(ridge, 1.55) * 1.32 * p.mountainScale * landMask;
+      } else {
+        // Ocean trenches & continental shelves
+        h = h * 1.25;
+      }
+      h += micro;
+      return h * (MAX_TERRAIN_HEIGHT * 0.52);
+    }
+
+    function evaluateMoisture(nx, ny, nz) {
+      const p = PRESETS[state.presetKey];
+      return Math.max(0, Math.min(1, 0.5 + moistureNoise.fbm(nx * 2.4, ny * 2.4, nz * 2.4, 4) * 0.65 + p.moistureBias));
+    }
+
+    // High-resolution subdivided spherical terrain mesh (128x96 sphere -> ~24k smooth triangles with custom micro-normal shader)
+    const terrainGeo = new THREE.SphereGeometry(PLANET_RADIUS, 160, 120);
+    const terrainMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.84,
+      metalness: 0.04,
+      flatShading: false
+    });
+
+    // Inject procedural micro-detail normal & roughness modulation into MeshStandardMaterial
+    terrainMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uBiolum = { value: 0.0 };
+      shader.uniforms.uTime = { value: 0.0 };
+      terrainMat.userData.shader = shader;
+
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `
+          #include <common>
+          varying vec3 vWorldPos;
+          varying vec3 vSphereNormal;
+        `)
+        .replace('#include <begin_vertex>', `
+          #include <begin_vertex>
+          vSphereNormal = normalize(position);
+          vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        `);
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `
+          #include <common>
+          varying vec3 vWorldPos;
+          varying vec3 vSphereNormal;
+          uniform float uBiolum;
+          uniform float uTime;
+
+          float hash31(vec3 p) {
+            p = fract(p * 0.1031);
+            p += dot(p, p.yzx + 33.33);
+            return fract((p.x + p.y) * p.z);
+          }
+          float vnoise(vec3 p) {
+            vec3 i = floor(p);
+            vec3 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x),
+                  mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+              mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+                  mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+              f.z
+            );
+          }
+        `)
+        .replace('#include <roughnessmap_fragment>', `
+          #include <roughnessmap_fragment>
+          float microDetail = vnoise(vSphereNormal * 280.0) * 0.5 + vnoise(vSphereNormal * 820.0) * 0.5;
+          roughnessFactor = clamp(roughnessFactor + (microDetail - 0.5) * 0.18, 0.35, 0.98);
+        `)
+        .replace('#include <color_fragment>', `
+          #include <color_fragment>
+          float grain = vnoise(vSphereNormal * 360.0) * 0.14 - 0.07;
+          diffuseColor.rgb = clamp(diffuseColor.rgb + grain * diffuseColor.rgb * 1.4, 0.0, 1.0);
+        `)
+        .replace('#include <emissivemap_fragment>', `
+          #include <emissivemap_fragment>
+          if (uBiolum > 0.1) {
+            float vein = smoothstep(0.68, 0.85, vnoise(vSphereNormal * 42.0 + vec3(0.0, uTime * 0.05, 0.0)));
+            float greenMask = smoothstep(0.25, 0.65, diffuseColor.g - diffuseColor.r * 0.6);
+            totalEmissiveRadiance += vec3(0.05, 0.85, 0.72) * vein * greenMask * uBiolum * 0.65;
+          }
+        `);
+    };
+
+    const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+    terrainMesh.receiveShadow = true;
+    terrainMesh.castShadow = true;
+    planetRoot.add(terrainMesh);
+
+    // Biome Palette Colors
+    const COL_ABYSS = new THREE.Color(0x061529);
+    const COL_SHELF = new THREE.Color(0x0f3b5c);
+    const COL_BEACH = new THREE.Color(0xd9c28f);
+    const COL_GRASS_LUSH = new THREE.Color(0x2d6a36);
+    const COL_GRASS_DRY = new THREE.Color(0x6b7c38);
+    const COL_FOREST = new THREE.Color(0x184726);
+    const COL_HIGHLAND = new THREE.Color(0x4a5244);
+    const COL_ROCK = new THREE.Color(0x5c5852);
+    const COL_SNOW = new THREE.Color(0xf4f8fc);
+
+    function rebuildTerrainGeometry() {
+      const p = PRESETS[state.presetKey];
+      const pos = terrainGeo.attributes.position;
+      const count = pos.count;
+      let colors = terrainGeo.attributes.color;
+      if (!colors) {
+        colors = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
+        terrainGeo.setAttribute('color', colors);
+      }
+
+      // First pass: displace vertices along unit sphere normals
+      for (let i = 0; i < count; i++) {
+        const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+        const len = Math.hypot(vx, vy, vz);
+        const nx = vx / len, ny = vy / len, nz = vz / len;
+        const h = evaluateTerrainHeight(nx, ny, nz);
+        const r = PLANET_RADIUS + h;
+        pos.setXYZ(i, nx * r, ny * r, nz * r);
+      }
+      pos.needsUpdate = true;
+      terrainGeo.computeVertexNormals();
+
+      // Second pass: compute slope-aware & latitude-aware biome vertex colors
+      const norm = terrainGeo.attributes.normal;
+      const tmpColor = new THREE.Color();
+      const seaLevel = state.seaLevelOffset;
+
+      for (let i = 0; i < count; i++) {
+        const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+        const r = Math.hypot(vx, vy, vz);
+        const nx = vx / r, ny = vy / r, nz = vz / r;
+        const elev = (r - PLANET_RADIUS) - seaLevel;
+
+        // Surface slope (1.0 = flat, 0.0 = vertical cliff)
+        const snx = norm.getX(i), sny = norm.getY(i), snz = norm.getZ(i);
+        const flatness = Math.max(0, Math.min(1, nx * snx + ny * sny + nz * snz));
+        const slope = 1.0 - flatness;
+
+        const latitude = Math.abs(ny) * p.polarScale;
+        const moisture = evaluateMoisture(nx, ny, nz);
+
+        if (elev < 0.0) {
+          // Seabed coloring for shallow refraction depth
+          const depthT = Math.min(1.0, Math.abs(elev) / 0.85);
+          tmpColor.copy(COL_BEACH).lerp(COL_SHELF, Math.min(1, depthT * 1.6)).lerp(COL_ABYSS, depthT);
+        } else if (elev < 0.075 && latitude < 0.78) {
+          // Sandy shoreline beaches
+          const beachT = elev / 0.075;
+          tmpColor.copy(COL_BEACH).lerp(moisture > 0.45 ? COL_GRASS_LUSH : COL_GRASS_DRY, beachT * beachT);
+        } else {
+          // Terrestrial elevation + moisture + polar snow
+          const altT = Math.min(1.0, elev / 1.45);
+          tmpColor.copy(COL_GRASS_DRY).lerp(COL_GRASS_LUSH, moisture);
+          if (moisture > 0.42 && altT < 0.55) {
+            tmpColor.lerp(COL_FOREST, (moisture - 0.42) * 1.5);
+          }
+          if (altT > 0.38) {
+            tmpColor.lerp(COL_HIGHLAND, Math.min(1, (altT - 0.38) * 2.4));
+          }
+          // Steep alpine cliffs expose bare granite rock
+          if (slope > 0.14 || altT > 0.62) {
+            const rockT = Math.min(1, Math.max((slope - 0.14) * 5.5, (altT - 0.62) * 2.8));
+            tmpColor.lerp(COL_ROCK, rockT);
+          }
+          // Snow caps on high peaks and polar latitudes (less snow on sheer vertical cliffs)
+          const snowLine = Math.max(0.18, 0.88 - latitude * 0.72);
+          if (altT > snowLine && slope < 0.34) {
+            const snowT = Math.min(1, ((altT - snowLine) / 0.22) * (1.0 - slope * 2.2));
+            tmpColor.lerp(COL_SNOW, Math.max(0, snowT));
+          }
+        }
+
+        colors.setXYZ(i, tmpColor.r, tmpColor.g, tmpColor.b);
+      }
+      colors.needsUpdate = true;
+
+      if (terrainMat.userData.shader) {
+        terrainMat.userData.shader.uniforms.uBiolum.value = p.bioluminescent ? 1.0 : 0.0;
+      }
+    }
+
+    // 5B. Photorealistic Fresnel Ocean Shader Sphere with Procedural Waves & Shoreline Foam
+    const oceanGeo = new THREE.SphereGeometry(PLANET_RADIUS, 144, 108);
+    const oceanMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: true,
+      uniforms: {
+        uTime: { value: 0 },
+        uSunDir: { value: sunDirection },
+        uShallowColor: { value: PRESETS.terra.oceanShallow },
+        uDeepColor: { value: PRESETS.terra.oceanDeep },
+        uSkyColor: { value: PRESETS.terra.atmosphereDay }
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+        varying vec3 vLocalPos;
+        void main() {
+          vLocalPos = normalize(position);
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          vWorldPos = worldPos.xyz;
+          vNormal = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * worldPos;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+        varying vec3 vLocalPos;
+
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        uniform vec3 uShallowColor;
+        uniform vec3 uDeepColor;
+        uniform vec3 uSkyColor;
+
+        float hash(vec3 p) {
+          p = fract(p * 0.3183099 + 0.1);
+          p *= 17.0;
+          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+        }
+
+        float noise(vec3 x) {
+          vec3 i = floor(x);
+          vec3 f = fract(x);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x),
+                mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+            mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+                mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
+            f.z
+          );
+        }
+
+        float fbmWaves(vec3 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 4; i++) {
+            v += a * noise(p);
+            p = p * 2.15 + vec3(1.7, -2.3, 1.1);
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          vec3 N = normalize(vNormal);
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          vec3 L = normalize(uSunDir);
+
+          // Procedural multi-scale wave normal perturbation
+          vec3 p1 = vLocalPos * 95.0 + vec3(uTime * 0.35, -uTime * 0.25, uTime * 0.2);
+          vec3 p2 = vLocalPos * 230.0 + vec3(-uTime * 0.45, uTime * 0.3, -uTime * 0.35);
+          float e = 0.02;
+          float h0 = fbmWaves(p1) * 0.65 + fbmWaves(p2) * 0.35;
+          float hx = fbmWaves(p1 + vec3(e,0,0)) * 0.65 + fbmWaves(p2 + vec3(e,0,0)) * 0.35;
+          float hy = fbmWaves(p1 + vec3(0,e,0)) * 0.65 + fbmWaves(p2 + vec3(0,e,0)) * 0.35;
+          float hz = fbmWaves(p1 + vec3(0,0,e)) * 0.65 + fbmWaves(p2 + vec3(0,0,e)) * 0.35;
+
+          vec3 grad = vec3(hx - h0, hy - h0, hz - h0) / e;
+          vec3 waveN = normalize(N - (grad - N * dot(grad, N)) * 0.045);
+
+          float NdotL = dot(N, L);
+          float dayFactor = smoothstep(-0.22, 0.28, NdotL);
+          float twilight = exp(-pow((NdotL - 0.02) * 5.0, 2.0));
+
+          // Schlick Fresnel reflection
+          float cosTheta = max(dot(waveN, V), 0.0);
+          float fresnel = 0.02 + 0.98 * pow(1.0 - cosTheta, 4.5);
+
+          // Water body color + sky reflection
+          vec3 waterBody = mix(uDeepColor, uShallowColor, 0.25 + 0.25 * h0);
+          vec3 skyRefl = mix(uSkyColor * 0.85, vec3(1.0, 0.55, 0.28), twilight * 0.65);
+          vec3 color = mix(waterBody, skyRefl, fresnel * 0.72) * (0.06 + 0.94 * dayFactor);
+
+          // Crisp solar specular glitter across waves
+          vec3 H = normalize(L + V);
+          float NdotH = max(dot(waveN, H), 0.0);
+          float specBroad = pow(NdotH, 60.0) * 0.45;
+          float specSharp = pow(NdotH, 420.0) * 2.8;
+          vec3 sunTint = mix(vec3(1.0, 0.97, 0.9), vec3(1.0, 0.6, 0.3), twilight);
+          color += sunTint * (specBroad + specSharp) * smoothstep(-0.08, 0.15, NdotL);
+
+          // Polar sea-ice hint near poles
+          float polarIce = smoothstep(0.84, 0.94, abs(vLocalPos.y) + (h0 - 0.5) * 0.06);
+          color = mix(color, vec3(0.88, 0.94, 0.99) * (0.1 + 0.9 * dayFactor), polarIce * 0.85);
+
+          gl_FragColor = vec4(color, 0.93);
+        }
+      `
+    });
+    const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+    planetRoot.add(oceanMesh);
+
+    // 5C. Rotating Fractal Cloud Layer with Day-Night Scattering
+    const cloudGeo = new THREE.SphereGeometry(CLOUD_RADIUS, 112, 84);
+    const cloudMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uSunDir: { value: sunDirection },
+        uCoverage: { value: state.cloudCoverage }
+      },
+      vertexShader: `
+        varying vec3 vNormal;
+        varying vec3 vLocalPos;
+        varying vec3 vWorldPos;
+        void main() {
+          vLocalPos = normalize(position);
+          vNormal = normalize(mat3(modelMatrix) * normal);
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vNormal;
+        varying vec3 vLocalPos;
+        varying vec3 vWorldPos;
+
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        uniform float uCoverage;
+
+        float hash(vec3 p) {
+          p = fract(p * 0.3183099 + 0.1);
+          p *= 17.0;
+          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+        }
+
+        float noise(vec3 x) {
+          vec3 i = floor(x);
+          vec3 f = fract(x);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x),
+                mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+            mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+                mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
+            f.z
+          );
+        }
+
+        float fbm(vec3 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 6; i++) {
+            v += a * noise(p);
+            p = p * 2.06 + vec3(3.1, -1.7, 2.4);
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          if (uCoverage <= 0.01) discard;
+
+          // Swirling planetary trade-wind distortion
+          vec3 p = vLocalPos * 2.6;
+          float swirl = fbm(p + vec3(uTime * 0.012));
+          p += vec3(swirl * 0.65, -swirl * 0.3, swirl * 0.5);
+          // Stretch slightly along zonal wind bands
+          p.y *= 1.45;
+
+          float density = fbm(p * 1.55 + vec3(uTime * 0.018, 0.0, 0.0));
+          float threshold = mix(0.88, 0.26, uCoverage);
+          float alpha = smoothstep(threshold, threshold + 0.26, density);
+          if (alpha < 0.01) discard;
+
+          vec3 N = normalize(vNormal);
+          vec3 L = normalize(uSunDir);
+          float NdotL = dot(N, L);
+
+          float day = smoothstep(-0.22, 0.35, NdotL);
+          float sunset = exp(-pow((NdotL - 0.02) * 4.5, 2.0));
+
+          // Self-shadowing thickness approximation
+          float thickness = smoothstep(threshold, threshold + 0.45, density);
+          vec3 cloudBright = mix(vec3(0.98, 0.99, 1.0), vec3(1.0, 0.52, 0.24), sunset * 0.85);
+          vec3 cloudShadow = mix(vec3(0.58, 0.68, 0.82), vec3(0.45, 0.22, 0.35), sunset * 0.7);
+          vec3 col = mix(cloudBright, cloudShadow, thickness * 0.45) * (0.04 + 0.96 * day);
+
+          // Fade clouds smoothly when camera flies right through cloud deck
+          float camDist = length(cameraPosition - vWorldPos);
+          float nearFade = smoothstep(0.35, 2.4, camDist);
+
+          gl_FragColor = vec4(col, alpha * 0.86 * nearFade);
+        }
+      `
+    });
+    const cloudMesh = new THREE.Mesh(cloudGeo, cloudMat);
+    planetRoot.add(cloudMesh);
+
+    // 5D. Rayleigh / Mie Atmospheric Scattering Limb Halo
+    const atmoGeo = new THREE.SphereGeometry(ATMOSPHERE_RADIUS, 96, 72);
+    const atmoMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      uniforms: {
+        uSunDir: { value: sunDirection },
+        uDayColor: { value: PRESETS.terra.atmosphereDay },
+        uSunsetColor: { value: PRESETS.terra.atmosphereSunset }
+      },
+      vertexShader: `
+        varying vec3 vNormal;
+        varying vec3 vWorldPos;
+        void main() {
+          vNormal = normalize(mat3(modelMatrix) * normal);
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vNormal;
+        varying vec3 vWorldPos;
+        uniform vec3 uSunDir;
+        uniform vec3 uDayColor;
+        uniform vec3 uSunsetColor;
+
+        void main() {
+          vec3 N = normalize(vNormal);
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          vec3 L = normalize(uSunDir);
+
+          // BackSide sphere normal points outward, so dot(N, V) is negative inside silhouette
+          float viewDot = clamp(-dot(N, V), 0.0, 1.0);
+          float rim = pow(1.0 - viewDot, 3.2) * smoothstep(0.0, 0.38, viewDot);
+
+          float sunAlignment = dot(-N, L);
+          float daySide = smoothstep(-0.35, 0.45, sunAlignment);
+          float terminator = exp(-pow((sunAlignment - 0.04) * 3.8, 2.0));
+
+          // Mie forward scattering glow around the sun
+          float mie = pow(max(0.0, dot(-V, L)), 8.0) * 0.45;
+
+          vec3 scatterColor = mix(uDayColor, uSunsetColor, terminator * 0.85);
+          vec3 finalGlow = scatterColor * rim * (daySide * 1.45 + terminator * 0.75) + uSunsetColor * mie * rim;
+
+          gl_FragColor = vec4(finalGlow, clamp(rim * (daySide + terminator * 0.6), 0.0, 1.0));
+        }
+      `
+    });
+    const atmoMesh = new THREE.Mesh(atmoGeo, atmoMat);
+    planetRoot.add(atmoMesh);
+
+    // =========================================================================
+    // 6. PROCEDURAL FLORA (BIOME-MATCHED INSTANCED 3D TREES, PALMS & SHRUBS)
+    // =========================================================================
+    const floraGroup = new THREE.Group();
+    planetRoot.add(floraGroup);
+
+    // Helper: merge multiple BufferGeometries with vertex colors into a single BufferGeometry
+    function mergeColoredGeometries(parts) {
+      let totalVerts = 0;
+      let totalIndices = 0;
+      for (const p of parts) {
+        totalVerts += p.geom.attributes.position.count;
+        totalIndices += p.geom.index ? p.geom.index.count : p.geom.attributes.position.count;
+      }
+      const positions = new Float32Array(totalVerts * 3);
+      const normals = new Float32Array(totalVerts * 3);
+      const colors = new Float32Array(totalVerts * 3);
+      const indices = new Uint32Array(totalIndices);
+
+      let vOffset = 0;
+      let iOffset = 0;
+      const c = new THREE.Color();
+
+      for (const p of parts) {
+        const g = p.geom;
+        c.set(p.color);
+        const posAttr = g.attributes.position;
+        const normAttr = g.attributes.normal;
+        for (let i = 0; i < posAttr.count; i++) {
+          positions[(vOffset + i) * 3] = posAttr.getX(i);
+          positions[(vOffset + i) * 3 + 1] = posAttr.getY(i);
+          positions[(vOffset + i) * 3 + 2] = posAttr.getZ(i);
+
+          normals[(vOffset + i) * 3] = normAttr.getX(i);
+          normals[(vOffset + i) * 3 + 1] = normAttr.getY(i);
+          normals[(vOffset + i) * 3 + 2] = normAttr.getZ(i);
+
+          // Slight vertical shading variation per vertex
+          const shade = 0.85 + Math.min(0.3, Math.max(0, posAttr.getY(i) * 0.35));
+          colors[(vOffset + i) * 3] = c.r * shade;
+          colors[(vOffset + i) * 3 + 1] = c.g * shade;
+          colors[(vOffset + i) * 3 + 2] = c.b * shade;
+        }
+        if (g.index) {
+          for (let i = 0; i < g.index.count; i++) {
+            indices[iOffset + i] = g.index.getX(i) + vOffset;
+          }
+          iOffset += g.index.count;
+        } else {
+          for (let i = 0; i < posAttr.count; i++) {
+            indices[iOffset + i] = vOffset + i;
+          }
+          iOffset += posAttr.count;
+        }
+        vOffset += posAttr.count;
+      }
+
+      const merged = new THREE.BufferGeometry();
+      merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+      merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      merged.setIndex(new THREE.BufferAttribute(indices, 1));
+      return merged;
+    }
+
+    // Build Procedural 3D Conifer (Pine) Tree Geometry
+    function createPineGeometry() {
+      const trunk = new THREE.CylinderGeometry(0.015, 0.032, 0.28, 6);
+      trunk.translate(0, 0.14, 0);
+      const c1 = new THREE.ConeGeometry(0.18, 0.34, 7);
+      c1.translate(0, 0.32, 0);
+      const c2 = new THREE.ConeGeometry(0.14, 0.28, 7);
+      c2.translate(0, 0.48, 0);
+      const c3 = new THREE.ConeGeometry(0.09, 0.22, 7);
+      c3.translate(0, 0.62, 0);
+      return mergeColoredGeometries([
+        { geom: trunk, color: 0x4a321f },
+        { geom: c1, color: 0x164226 },
+        { geom: c2, color: 0x1d5431 },
+        { geom: c3, color: 0x25693d }
+      ]);
+    }
+
+    // Build Procedural 3D Broadleaf Canopy Tree Geometry
+    function createBroadleafGeometry() {
+      const trunk = new THREE.CylinderGeometry(0.018, 0.038, 0.32, 6);
+      trunk.translate(0, 0.16, 0);
+      const b1 = new THREE.IcosahedronGeometry(0.19, 1);
+      b1.scale(1.15, 0.85, 1.15);
+      b1.translate(0, 0.38, 0);
+      const b2 = new THREE.IcosahedronGeometry(0.14, 1);
+      b2.translate(0.08, 0.47, 0.05);
+      const b3 = new THREE.IcosahedronGeometry(0.13, 1);
+      b3.translate(-0.08, 0.45, -0.04);
+      return mergeColoredGeometries([
+        { geom: trunk, color: 0x543822 },
+        { geom: b1, color: 0x226630 },
+        { geom: b2, color: 0x2e7d3c },
+        { geom: b3, color: 0x389147 }
+      ]);
+    }
+
+    // Build Procedural 3D Tropical Palm Tree Geometry
+    function createPalmGeometry() {
+      const parts = [];
+      const trunk = new THREE.CylinderGeometry(0.014, 0.028, 0.46, 6);
+      trunk.translate(0, 0.23, 0);
+      trunk.rotateZ(0.08);
+      parts.push({ geom: trunk, color: 0x6b4c30 });
+
+      for (let f = 0; f < 6; f++) {
+        const frond = new THREE.BoxGeometry(0.05, 0.01, 0.32);
+        frond.translate(0, 0, 0.15);
+        frond.rotateX(0.38);
+        frond.rotateY((f / 6) * Math.PI * 2);
+        frond.translate(-0.035, 0.45, 0);
+        parts.push({ geom: frond, color: f % 2 === 0 ? 0x2d8a43 : 0x3da354 });
+      }
+      return mergeColoredGeometries(parts);
+    }
+
+    // Build Procedural Flowering Shrub / Fern Cluster
+    function createShrubGeometry() {
+      const s1 = new THREE.DodecahedronGeometry(0.09, 0);
+      s1.scale(1.3, 0.75, 1.3);
+      s1.translate(0, 0.05, 0);
+      const blossom = new THREE.DodecahedronGeometry(0.035, 0);
+      blossom.translate(0.04, 0.1, 0.02);
+      return mergeColoredGeometries([
+        { geom: s1, color: 0x36803d },
+        { geom: blossom, color: 0xfbbf24 }
+      ]);
+    }
+
+    // Wind sway shader hook for all instanced flora
+    const floraMaterials = [];
+    function createFloraMaterial() {
+      const mat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.78,
+        metalness: 0.02
+      });
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uTime = { value: 0 };
+        mat.userData.shader = shader;
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', `
+            #include <common>
+            uniform float uTime;
+          `)
+          .replace('#include <begin_vertex>', `
+            #include <begin_vertex>
+            // Gentle wind sway proportional to local height above root
+            float swayMask = clamp(position.y * 1.6, 0.0, 1.0);
+            vec4 instOrigin = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+            float phase = dot(instOrigin.xyz, vec3(3.1, 2.7, 4.3));
+            transformed.x += sin(uTime * 2.1 + phase) * 0.025 * swayMask;
+            transformed.z += cos(uTime * 1.7 + phase) * 0.025 * swayMask;
+          `);
+      };
+      floraMaterials.push(mat);
+      return mat;
+    }
+
+    const pineGeo = createPineGeometry();
+    const broadleafGeo = createBroadleafGeometry();
+    const palmGeo = createPalmGeometry();
+    const shrubGeo = createShrubGeometry();
+
+    const MAX_PINES = 2800;
+    const MAX_BROADLEAF = 2800;
+    const MAX_PALMS = 1200;
+    const MAX_SHRUBS = 3200;
+
+    const pineInst = new THREE.InstancedMesh(pineGeo, createFloraMaterial(), MAX_PINES);
+    const broadleafInst = new THREE.InstancedMesh(broadleafGeo, createFloraMaterial(), MAX_BROADLEAF);
+    const palmInst = new THREE.InstancedMesh(palmGeo, createFloraMaterial(), MAX_PALMS);
+    const shrubInst = new THREE.InstancedMesh(shrubGeo, createFloraMaterial(), MAX_SHRUBS);
+
+    [pineInst, broadleafInst, palmInst, shrubInst].forEach((m) => {
+      m.castShadow = true;
+      m.receiveShadow = true;
+      floraGroup.add(m);
+    });
+
+    let validLandSpots = [];
+    let validOceanSpots = [];
+    let validSkySpots = [];
+
+    function populateFloraAndWaypoints() {
+      const rng = new SeededRandom(state.seed + 505);
+      const p = PRESETS[state.presetKey];
+      const seaLevel = state.seaLevelOffset;
+
+      let pineCount = 0, broadCount = 0, palmCount = 0, shrubCount = 0;
+      validLandSpots = [];
+      validOceanSpots = [];
+      validSkySpots = [];
+
+      const dummy = new THREE.Object3D();
+      const upVec = new THREE.Vector3(0, 1, 0);
+      const normalVec = new THREE.Vector3();
+
+      // Sample 26,000 candidate points across the sphere
+      const samples = 26000;
+      for (let i = 0; i < samples; i++) {
+        const u = rng.next() * 2 - 1;
+        const theta = rng.next() * Math.PI * 2;
+        const rH = Math.sqrt(Math.max(0, 1 - u * u));
+        const nx = rH * Math.cos(theta);
+        const ny = u;
+        const nz = rH * Math.sin(theta);
+
+        const h = evaluateTerrainHeight(nx, ny, nz);
+        const elev = h - seaLevel;
+        const lat = Math.abs(ny) * p.polarScale;
+        const moisture = evaluateMoisture(nx, ny, nz);
+
+        // Collect ocean navigation waypoints
+        if (elev < -0.25 && validOceanSpots.length < 300 && rng.next() < 0.05) {
+          validOceanSpots.push(new THREE.Vector3(nx, ny, nz));
+        }
+        // Collect sky waypoints
+        if (validSkySpots.length < 200 && rng.next() < 0.02) {
+          validSkySpots.push(new THREE.Vector3(nx, ny, nz));
+        }
+
+        if (elev <= 0.015 || elev > 1.05 || lat > 0.82) continue;
+
+        // Check local slope by finite differences
+        const eps = 0.012;
+        const hx = evaluateTerrainHeight(nx + eps, ny, nz) - h;
+        const hz = evaluateTerrainHeight(nx, ny, nz + eps) - h;
+        if (Math.hypot(hx, hz) > 0.045) continue; // Too steep for trees
+
+        if (validLandSpots.length < 450 && elev > 0.06 && elev < 0.7 && rng.next() < 0.08) {
+          validLandSpots.push(new THREE.Vector3(nx, ny, nz));
+        }
+
+        // Clumping probability via moisture + detail noise
+        const clump = detailNoise.noise3D(nx * 18, ny * 18, nz * 18);
+        if (clump < -0.15 && rng.next() > 0.25) continue;
+
+        const r = PLANET_RADIUS + h - 0.01;
+        normalVec.set(nx, ny, nz);
+        dummy.position.set(nx * r, ny * r, nz * r);
+        dummy.quaternion.setFromUnitVectors(upVec, normalVec);
+        dummy.rotateY(rng.next() * Math.PI * 2);
+
+        const s = rng.range(0.55, 1.35);
+        dummy.scale.set(s, s * rng.range(0.9, 1.25), s);
+        dummy.updateMatrix();
+
+        if (elev < 0.09 && lat < 0.42 && palmCount < MAX_PALMS) {
+          palmInst.setMatrixAt(palmCount++, dummy.matrix);
+        } else if ((elev > 0.36 || lat > 0.48) && pineCount < MAX_PINES) {
+          pineInst.setMatrixAt(pineCount++, dummy.matrix);
+        } else if (moisture > 0.42 && broadCount < MAX_BROADLEAF) {
+          broadleafInst.setMatrixAt(broadCount++, dummy.matrix);
+        } else if (shrubCount < MAX_SHRUBS) {
+          shrubInst.setMatrixAt(shrubCount++, dummy.matrix);
+        }
+      }
+
+      pineInst.userData.fullCount = pineCount;
+      broadleafInst.userData.fullCount = broadCount;
+      palmInst.userData.fullCount = palmCount;
+      shrubInst.userData.fullCount = shrubCount;
+
+      applyFloraDensity();
+    }
+
+    function applyFloraDensity() {
+      const d = state.floraDensity;
+      [pineInst, broadleafInst, palmInst, shrubInst].forEach((inst) => {
+        inst.count = Math.floor((inst.userData.fullCount || 0) * d);
+        inst.instanceMatrix.needsUpdate = true;
+      });
+    }
+
+    // =========================================================================
+    // 7. PROCEDURAL FAUNA: ANIMATED HERDS, AVIAN FLOCKS & MARINE WHALES/RAYS
+    // =========================================================================
+    const faunaGroup = new THREE.Group();
+    planetRoot.add(faunaGroup);
+    const creatures = []; // List of all animated organisms for update & raycasting
+
+    // 7A. Articulated 3D Terrestrial Herbivore (Stag / Gazelle)
+    function createHerbivoreMesh(rng) {
+      const root = new THREE.Group();
+      const coatColors = [0xb07d4f, 0x8c5a32, 0xc99a6b, 0x734928];
+      const matBody = new THREE.MeshStandardMaterial({
+        color: coatColors[Math.floor(rng.next() * coatColors.length)],
+        roughness: 0.85
+      });
+      const matDark = new THREE.MeshStandardMaterial({ color: 0x2b1d14, roughness: 0.9 });
+
+      // Torso
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.14, 4, 8), matBody);
+      body.rotation.x = Math.PI / 2;
+      body.position.set(0, 0.14, 0);
+      body.castShadow = true;
+      root.add(body);
+
+      // Neck & Head
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.036, 0.11, 6), matBody);
+      neck.position.set(0, 0.20, 0.09);
+      neck.rotation.x = 0.42;
+      root.add(neck);
+
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.042, 0.075), matBody);
+      head.position.set(0, 0.25, 0.13);
+      root.add(head);
+
+      // Antlers on stags
+      if (rng.next() > 0.35) {
+        const antL = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.007, 0.09, 4), matDark);
+        antL.position.set(0.022, 0.30, 0.11);
+        antL.rotation.z = -0.35;
+        root.add(antL);
+        const antR = antL.clone();
+        antR.position.x = -0.022;
+        antR.rotation.z = 0.35;
+        root.add(antR);
+      }
+
+      // 4 Articulated Legs
+      const legGeo = new THREE.CylinderGeometry(0.011, 0.008, 0.13, 5);
+      legGeo.translate(0, -0.065, 0);
+      const legs = [];
+      const offsets = [
+        [0.032, 0.13, 0.065],
+        [-0.032, 0.13, 0.065],
+        [0.032, 0.13, -0.065],
+        [-0.032, 0.13, -0.065]
+      ];
+      for (const [lx, ly, lz] of offsets) {
+        const leg = new THREE.Mesh(legGeo, matDark);
+        leg.position.set(lx, ly, lz);
+        root.add(leg);
+        legs.push(leg);
+      }
+
+      root.userData.legs = legs;
+      return root;
+    }
+
+    // 7B. Articulated 3D Soaring Avian Creature (Albatross / Falcon)
+    function createBirdMesh(rng) {
+      const root = new THREE.Group();
+      const featherColors = [0xf8fafc, 0x38bdf8, 0xfbbf24, 0xe2e8f0];
+      const mat = new THREE.MeshStandardMaterial({
+        color: featherColors[Math.floor(rng.next() * featherColors.length)],
+        roughness: 0.65,
+        side: THREE.DoubleSide
+      });
+
+      const body = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.16, 6), mat);
+      body.rotation.x = Math.PI / 2;
+      root.add(body);
+
+      const wingGeo = new THREE.BufferGeometry();
+      wingGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+        0, 0, 0.04,
+        0.22, 0.01, -0.02,
+        0, 0, -0.05
+      ]), 3));
+      wingGeo.computeVertexNormals();
+
+      const wingL = new THREE.Mesh(wingGeo, mat);
+      const wingR = new THREE.Mesh(wingGeo, mat);
+      wingR.scale.x = -1;
+      root.add(wingL, wingR);
+
+      root.userData.wingL = wingL;
+      root.userData.wingR = wingR;
+      return root;
+    }
+
+    // 7C. Articulated 3D Marine Leviathan (Sky/Ocean Whale & Manta Ray)
+    function createWhaleMesh(rng) {
+      const root = new THREE.Group();
+      const isManta = rng.next() > 0.55;
+      const mat = new THREE.MeshStandardMaterial({
+        color: isManta ? 0x1e3a8a : 0x0f294a,
+        roughness: 0.35,
+        metalness: 0.1
+      });
+      const bellyMat = new THREE.MeshStandardMaterial({
+        color: 0x7dd3fc,
+        roughness: 0.5
+      });
+
+      if (isManta) {
+        const disc = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.38, 4), mat);
+        disc.rotation.x = Math.PI / 2;
+        disc.scale.set(1.5, 0.16, 1.0);
+        root.add(disc);
+        const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.015, 0.34, 5), mat);
+        tail.rotation.x = Math.PI / 2;
+        tail.position.z = -0.28;
+        root.add(tail);
+        root.userData.bodyMesh = disc;
+        root.userData.tailMesh = tail;
+      } else {
+        const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.44, 6, 10), mat);
+        body.rotation.x = Math.PI / 2;
+        root.add(body);
+        const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.38, 6, 8), bellyMat);
+        belly.rotation.x = Math.PI / 2;
+        belly.position.y = -0.03;
+        root.add(belly);
+
+        const fluke = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.015, 0.11), mat);
+        fluke.position.z = -0.32;
+        root.add(fluke);
+        root.userData.tailMesh = fluke;
+      }
+      root.userData.isManta = isManta;
+      return root;
+    }
+
+    const SPECIES_CATALOG = {
+      herbivore: [
+        { name: 'Sylvan Ridge Stag', latin: 'Cervus aethelgardensis', diet: 'Herbivore / Browser', behavior: 'Foraging in cohesive grassland herds' },
+        { name: 'Golden Steppe Gazelle', latin: 'Gazella solaria', diet: 'Herbivore / Grazer', behavior: 'Migrating along sunlit highland plateaus' }
+      ],
+      avian: [
+        { name: 'Azure Sky-Albatross', latin: 'Diomedea caelestis', diet: 'Piscivore / Soarer', behavior: 'Riding coastal thermal updrafts in formation' },
+        { name: 'Cloudcrest Peregrine', latin: 'Falco stratos', diet: 'Carnivore / Aerial', behavior: 'Circling mountain peaks above the cloud deck' }
+      ],
+      marine: [
+        { name: 'Sapphire Baleen Leviathan', latin: 'Balaenoptera profunda', diet: 'Filter Feeder', behavior: 'Cruising deep ocean currents near continental shelves' },
+        { name: 'Pelagic Reef Manta', latin: 'Mobula thalassa', diet: 'Planktivore', behavior: 'Gliding gracefully through turquoise coastal waters' }
+      ]
+    };
+
+    function spawnFauna() {
+      // Clear previous creatures
+      while (faunaGroup.children.length > 0) {
+        faunaGroup.remove(faunaGroup.children[0]);
+      }
+      creatures.length = 0;
+
+      const rng = new SeededRandom(state.seed + 8888);
+
+      // 1. Spawn Terrestrial Herds (12 herds x 4 animals = 48 animals)
+      const herdCount = Math.min(12, Math.floor(validLandSpots.length / 4));
+      for (let h = 0; h < herdCount; h++) {
+        const anchor = validLandSpots[Math.floor(rng.next() * validLandSpots.length)];
+        const heading = new THREE.Vector3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)).normalize();
+        const members = 4;
+        for (let m = 0; m < members; m++) {
+          const dir = anchor.clone().add(new THREE.Vector3(rng.range(-0.025, 0.025), rng.range(-0.025, 0.025), rng.range(-0.025, 0.025))).normalize();
+          const mesh = createHerbivoreMesh(rng);
+          const s = rng.range(0.85, 1.25);
+          mesh.scale.setScalar(s);
+          faunaGroup.add(mesh);
+          const spec = SPECIES_CATALOG.herbivore[h % SPECIES_CATALOG.herbivore.length];
+          creatures.push({
+            type: 'herbivore',
+            mesh,
+            dir,
+            heading: heading.clone(),
+            speed: rng.range(0.008, 0.013),
+            phase: rng.range(0, Math.PI * 2),
+            species: spec
+          });
+        }
+      }
+
+      // 2. Spawn Avian Flocks (10 flocks x 5 birds = 50 birds)
+      for (let f = 0; f < 10; f++) {
+        const baseDir = new THREE.Vector3(rng.range(-1, 1), rng.range(-0.7, 0.7), rng.range(-1, 1)).normalize();
+        const heading = new THREE.Vector3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)).normalize();
+        const altitudeOffset = rng.range(0.65, 1.45);
+        for (let b = 0; b < 5; b++) {
+          const dir = baseDir.clone().add(new THREE.Vector3(rng.range(-0.03, 0.03), rng.range(-0.03, 0.03), rng.range(-0.03, 0.03))).normalize();
+          const mesh = createBirdMesh(rng);
+          mesh.scale.setScalar(rng.range(0.9, 1.3));
+          faunaGroup.add(mesh);
+          const spec = SPECIES_CATALOG.avian[f % SPECIES_CATALOG.avian.length];
+          creatures.push({
+            type: 'avian',
+            mesh,
+            dir,
+            heading: heading.clone(),
+            altitudeOffset,
+            speed: rng.range(0.024, 0.034),
+            phase: rng.range(0, Math.PI * 2),
+            species: spec
+          });
+        }
+      }
+
+      // 3. Spawn Marine Whales & Manta Rays (22 marine creatures)
+      const marineCount = Math.min(22, validOceanSpots.length);
+      for (let w = 0; w < marineCount; w++) {
+        const dir = validOceanSpots[Math.floor(rng.next() * validOceanSpots.length)].clone();
+        const heading = new THREE.Vector3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)).normalize();
+        const mesh = createWhaleMesh(rng);
+        mesh.scale.setScalar(rng.range(0.95, 1.55));
+        faunaGroup.add(mesh);
+        const spec = mesh.userData.isManta ? SPECIES_CATALOG.marine[1] : SPECIES_CATALOG.marine[0];
+        creatures.push({
+          type: 'marine',
+          mesh,
+          dir,
+          heading,
+          speed: rng.range(0.011, 0.018),
+          phase: rng.range(0, Math.PI * 2),
+          species: spec
+        });
+      }
+
+      applyFaunaDensity();
+    }
+
+    function applyFaunaDensity() {
+      const visibleLimit = Math.floor(creatures.length * state.faunaDensity);
+      for (let i = 0; i < creatures.length; i++) {
+        creatures[i].mesh.visible = i < visibleLimit;
+      }
+    }
+
+    // Update all creatures moving smoothly over the curved spherical planet
+    const tmpTangent = new THREE.Vector3();
+    const tmpRight = new THREE.Vector3();
+    const tmpForward = new THREE.Vector3();
+    const tmpLookTarget = new THREE.Vector3();
+    const tmpRotMat = new THREE.Matrix4();
+
+    function updateFauna(dt, elapsed) {
+      const seaLevel = state.seaLevelOffset;
+      const visibleLimit = Math.floor(creatures.length * state.faunaDensity);
+
+      for (let i = 0; i < visibleLimit; i++) {
+        const c = creatures[i];
+        c.phase += dt * (c.type === 'avian' ? 11.5 : c.type === 'herbivore' ? 7.5 : 3.2);
+
+        // Project heading onto local tangent plane of the sphere at c.dir
+        tmpTangent.copy(c.heading).addScaledVector(c.dir, -c.heading.dot(c.dir));
+        if (tmpTangent.lengthSq() < 1e-5) {
+          tmpTangent.set(1, 0, 0).addScaledVector(c.dir, -c.dir.x);
+        }
+        tmpTangent.normalize();
+
+        // Subtle organic meandering
+        tmpRight.crossVectors(tmpTangent, c.dir).normalize();
+        const steer = Math.sin(elapsed * 0.45 + c.phase * 0.15) * 0.35 * dt;
+        tmpTangent.addScaledVector(tmpRight, steer).normalize();
+
+        // Advance along great-circle arc
+        const angularStep = c.speed * dt;
+        const nextDir = c.dir.clone().addScaledVector(tmpTangent, angularStep).normalize();
+        const nextElev = evaluateTerrainHeight(nextDir.x, nextDir.y, nextDir.z) - seaLevel;
+
+        // Habitat boundary avoidance (Herbivores avoid ocean; Marine creatures avoid land)
+        if (c.type === 'herbivore' && (nextElev < 0.03 || nextElev > 1.15)) {
+          tmpTangent.negate().addScaledVector(tmpRight, 0.7).normalize();
+          c.heading.copy(tmpTangent);
+          continue;
+        }
+        if (c.type === 'marine' && nextElev > -0.14) {
+          tmpTangent.negate().addScaledVector(tmpRight, 0.7).normalize();
+          c.heading.copy(tmpTangent);
+          continue;
+        }
+
+        c.dir.copy(nextDir);
+        c.heading.copy(tmpTangent);
+
+        // Compute radial altitude
+        let radius;
+        if (c.type === 'herbivore') {
+          const groundH = evaluateTerrainHeight(c.dir.x, c.dir.y, c.dir.z);
+          radius = PLANET_RADIUS + groundH;
+          // 4-leg galloping animation
+          const legs = c.mesh.userData.legs;
+          const swing = Math.sin(c.phase) * 0.52;
+          legs[0].rotation.x = swing;
+          legs[3].rotation.x = swing;
+          legs[1].rotation.x = -swing;
+          legs[2].rotation.x = -swing;
+        } else if (c.type === 'avian') {
+          const groundH = Math.max(seaLevel, evaluateTerrainHeight(c.dir.x, c.dir.y, c.dir.z));
+          radius = PLANET_RADIUS + groundH + c.altitudeOffset + Math.sin(c.phase * 0.25) * 0.08;
+          // Wing flapping animation
+          const flap = Math.sin(c.phase) * 0.48;
+          c.mesh.userData.wingL.rotation.z = flap;
+          c.mesh.userData.wingR.rotation.z = -flap;
+        } else {
+          // Marine life swimming just beneath the ocean surface
+          radius = PLANET_RADIUS + seaLevel - 0.07 + Math.sin(c.phase * 0.5) * 0.025;
+          if (c.mesh.userData.tailMesh) {
+            c.mesh.userData.tailMesh.rotation.x = Math.sin(c.phase) * 0.35;
+          }
+          if (c.mesh.userData.isManta && c.mesh.userData.bodyMesh) {
+            c.mesh.userData.bodyMesh.scale.y = 0.16 + Math.sin(c.phase) * 0.04;
+          }
+        }
+
+        // Set world position & orient local +Y to outward sphere normal, +Z to forward heading
+        c.mesh.position.copy(c.dir).multiplyScalar(radius);
+        tmpForward.copy(c.heading);
+        tmpRight.crossVectors(c.dir, tmpForward).normalize();
+        tmpForward.crossVectors(tmpRight, c.dir).normalize();
+
+        tmpRotMat.makeBasis(tmpRight, c.dir, tmpForward);
+        c.mesh.quaternion.setFromRotationMatrix(tmpRotMat);
+      }
+    }
+
+    // =========================================================================
+    // 8. FULL PLANET REGENERATION PIPELINE
+    // =========================================================================
+    function regeneratePlanet(newSeed = state.seed, presetKey = state.presetKey) {
+      state.seed = newSeed;
+      state.presetKey = presetKey;
+      const p = PRESETS[presetKey];
+
+      state.seaLevelOffset = p.seaOffset;
+      state.cloudCoverage = p.cloudCoverage;
+
+      // Sync UI controls
+      document.getElementById('planet-name-display').textContent = p.name;
+      document.getElementById('seed-badge').textContent = `SEED #${state.seed}`;
+      document.getElementById('slider-ocean').value = state.seaLevelOffset;
+      document.getElementById('val-ocean').textContent = state.seaLevelOffset.toFixed(2);
+      document.getElementById('slider-clouds').value = state.cloudCoverage;
+      document.getElementById('val-clouds').textContent = `${Math.round(state.cloudCoverage * 100)}%`;
+
+      terrainNoise = new SimplexNoise3D(state.seed);
+      detailNoise = new SimplexNoise3D(state.seed + 1337);
+      moistureNoise = new SimplexNoise3D(state.seed + 7919);
+
+      // Update shader colors
+      oceanMat.uniforms.uShallowColor.value.copy(p.oceanShallow);
+      oceanMat.uniforms.uDeepColor.value.copy(p.oceanDeep);
+      oceanMat.uniforms.uSkyColor.value.copy(p.atmosphereDay);
+      oceanMesh.scale.setScalar((PLANET_RADIUS + state.seaLevelOffset) / PLANET_RADIUS);
+
+      atmoMat.uniforms.uDayColor.value.copy(p.atmosphereDay);
+      atmoMat.uniforms.uSunsetColor.value.copy(p.atmosphereSunset);
+      cloudMat.uniforms.uCoverage.value = state.cloudCoverage;
+
+      rebuildTerrainGeometry();
+      populateFloraAndWaypoints();
+      spawnFauna();
+    }
+
+    // =========================================================================
+    // 9. FREE-FLY, SURFACE EXPLORER & CREATURE FOLLOW CAMERA SYSTEM
+    // =========================================================================
+    const keysPressed = {};
+    window.addEventListener('keydown', (e) => {
+      keysPressed[e.code] = true;
+      if (e.code === 'KeyH') toggleHudVisibility();
+      if (e.code === 'Escape' && state.cameraMode === 'follow') stopFollowingCreature();
+    });
+    window.addEventListener('keyup', (e) => {
+      keysPressed[e.code] = false;
+    });
+
+    // Touch D-Pad listeners
+    document.querySelectorAll('.touch-key').forEach((btn) => {
+      const code = btn.dataset.key;
+      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); keysPressed[code] = true; });
+      btn.addEventListener('pointerup', () => { keysPressed[code] = false; });
+      btn.addEventListener('pointerleave', () => { keysPressed[code] = false; });
+    });
+
+    // Mouse look in Free-Fly / Surface mode
+    let isPointerDown = false;
+    let lastPointerX = 0, lastPointerY = 0;
+    let flyYaw = 0, flyPitch = 0;
+    let cameraDiveTarget = null;
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      isPointerDown = true;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+      cameraDiveTarget = null;
+    });
+
+    window.addEventListener('pointerup', () => { isPointerDown = false; });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isPointerDown) return;
+      if (state.cameraMode === 'freefly' || state.cameraMode === 'surface') {
+        const dx = e.clientX - lastPointerX;
+        const dy = e.clientY - lastPointerY;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+        flyYaw -= dx * 0.0032;
+        flyPitch = Math.max(-1.45, Math.min(1.45, flyPitch - dy * 0.0032));
+      }
+    });
+
+    // Raycast click to inspect & follow procedural animals
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    let downX = 0, downY = 0;
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    });
+
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      // Only treat as a click if pointer barely moved
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
+
+      pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointerNDC, camera);
+
+      const visibleMeshes = creatures.filter((c) => c.mesh.visible).map((c) => c.mesh);
+      const hits = raycaster.intersectObjects(visibleMeshes, true);
+      if (hits.length > 0) {
+        let obj = hits[0].object;
+        while (obj.parent && obj.parent !== faunaGroup) obj = obj.parent;
+        const found = creatures.find((c) => c.mesh === obj);
+        if (found) followCreature(found);
+      }
+    });
+
+    function setCameraMode(mode) {
+      state.cameraMode = mode;
+      cameraDiveTarget = null;
+
+      document.querySelectorAll('.cam-mode-btn').forEach((btn) => {
+        const active = btn.dataset.cam === mode;
+        btn.className = active
+          ? 'cam-mode-btn active px-3.5 py-2 rounded-xl text-xs font-medium bg-sky-500 text-slate-950 shadow-lg shadow-sky-500/30 flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer'
+          : 'cam-mode-btn px-3.5 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800/70 flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer';
+      });
+
+      if (mode === 'orbit') {
+        controls.enabled = true;
+        controls.target.set(0, 0, 0);
+        controls.minDistance = PLANET_RADIUS + 0.35;
+        stopFollowingCreature(false);
+      } else if (mode === 'freefly') {
+        controls.enabled = false;
+        stopFollowingCreature(false);
+        const euler = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+        flyYaw = euler.y;
+        flyPitch = euler.x;
+      } else if (mode === 'surface') {
+        controls.enabled = false;
+        stopFollowingCreature(false);
+        // Place camera just above nearest surface point
+        const dir = camera.position.clone().normalize();
+        const groundH = Math.max(state.seaLevelOffset, evaluateTerrainHeight(dir.x, dir.y, dir.z));
+        camera.position.copy(dir).multiplyScalar(PLANET_RADIUS + groundH + 0.32);
+        // Orient horizontally tangent to the sphere
+        const tangent = new THREE.Vector3(0, 1, 0).cross(dir).normalize();
+        camera.lookAt(camera.position.clone().add(tangent));
+      }
+    }
+
+    function followCreature(creature) {
+      if (!creature) return;
+      state.followedCreature = creature;
+      state.cameraMode = 'follow';
+      controls.enabled = true;
+      controls.minDistance = 0.45;
+
+      const card = document.getElementById('inspector-card');
+      card.classList.remove('hidden');
+      const catLabel = creature.type === 'herbivore' ? 'TERRESTRIAL FAUNA' : creature.type === 'avian' ? 'AVIAN FLOCK' : 'MARINE BIOSPHERE';
+      const biomeLabel = creature.type === 'herbivore' ? 'Temperate & Alpine Meadows' : creature.type === 'avian' ? 'Tropospheric Thermals' : 'Pelagic Ocean Zone';
+      document.getElementById('insp-category').textContent = catLabel;
+      document.getElementById('insp-name').textContent = creature.species.name;
+      document.getElementById('insp-latin').textContent = creature.species.latin;
+      document.getElementById('insp-biome').textContent = biomeLabel;
+      document.getElementById('insp-diet').textContent = creature.species.diet;
+      document.getElementById('insp-behavior').textContent = creature.species.behavior;
+    }
+
+    function stopFollowingCreature(resetMode = true) {
+      state.followedCreature = null;
+      document.getElementById('inspector-card').classList.add('hidden');
+      if (resetMode && state.cameraMode === 'follow') {
+        setCameraMode('orbit');
+      }
+    }
+
+    function updateCameraNavigation(dt) {
+      // Smooth dive-to-canopy animation if active
+      if (cameraDiveTarget) {
+        camera.position.lerp(cameraDiveTarget.pos, Math.min(1, dt * 2.4));
+        controls.target.lerp(cameraDiveTarget.target, Math.min(1, dt * 3.0));
+        if (camera.position.distanceTo(cameraDiveTarget.pos) < 0.08) {
+          cameraDiveTarget = null;
+        }
+      }
+
+      // Dynamic zoom speed scaling so close-up ground navigation is silky smooth
+      const distFromCenter = camera.position.length();
+      const altitude = Math.max(0.05, distFromCenter - PLANET_RADIUS);
+      controls.zoomSpeed = Math.max(0.25, Math.min(1.1, altitude * 0.06));
+      controls.rotateSpeed = Math.max(0.18, Math.min(0.7, altitude * 0.04));
+
+      if (state.cameraMode === 'follow' && state.followedCreature) {
+        const cPos = state.followedCreature.mesh.position;
+        const deltaTarget = cPos.clone().sub(controls.target);
+        controls.target.copy(cPos);
+        camera.position.add(deltaTarget);
+        controls.update();
+        return;
+      }
+
+      if (state.cameraMode === 'orbit') {
+        // Also allow WASD to gently orbit/zoom in Orbit mode
+        const moveSpeed = (keysPressed['ShiftLeft'] || keysPressed['ShiftRight'] ? 2.5 : 1.0) * dt;
+        if (keysPressed['KeyW'] || keysPressed['ArrowUp']) camera.position.lerp(controls.target, moveSpeed * 0.8);
+        if (keysPressed['KeyS'] || keysPressed['ArrowDown']) camera.position.addScaledVector(camera.position.clone().sub(controls.target), moveSpeed * 0.8);
+        controls.update();
+        return;
+      }
+
+      if (state.cameraMode === 'freefly') {
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(flyPitch, flyYaw, 0, 'YXZ'));
+        camera.quaternion.slerp(q, Math.min(1, dt * 14));
+
+        const boost = (keysPressed['ShiftLeft'] || keysPressed['ShiftRight']) ? 3.5 : 1.0;
+        const speed = Math.max(0.4, altitude * 0.65) * boost * dt;
+
+        const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+        const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+
+        if (keysPressed['KeyW'] || keysPressed['ArrowUp']) camera.position.addScaledVector(forward, speed);
+        if (keysPressed['KeyS'] || keysPressed['ArrowDown']) camera.position.addScaledVector(forward, -speed);
+        if (keysPressed['KeyA'] || keysPressed['ArrowLeft']) camera.position.addScaledVector(right, -speed);
+        if (keysPressed['KeyD'] || keysPressed['ArrowRight']) camera.position.addScaledVector(right, speed);
+        if (keysPressed['KeyE']) camera.position.addScaledVector(up, speed);
+        if (keysPressed['KeyQ']) camera.position.addScaledVector(up, -speed);
+
+        // Prevent clipping beneath solid terrain
+        const dir = camera.position.clone().normalize();
+        const minR = PLANET_RADIUS + Math.max(state.seaLevelOffset, evaluateTerrainHeight(dir.x, dir.y, dir.z)) + 0.14;
+        if (camera.position.length() < minR) {
+          camera.position.copy(dir).multiplyScalar(minR);
+        }
+        return;
+      }
+
+      if (state.cameraMode === 'surface') {
+        // Local spherical tangent frame walking/gliding
+        const localUp = camera.position.clone().normalize();
+        const boost = (keysPressed['ShiftLeft'] || keysPressed['ShiftRight']) ? 2.6 : 1.0;
+        const walkSpeed = 1.65 * boost * dt;
+
+        // Build local basis aligned with flyYaw around localUp
+        const refNorth = Math.abs(localUp.y) > 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+        const east = new THREE.Vector3().crossVectors(refNorth, localUp).normalize();
+        const north = new THREE.Vector3().crossVectors(localUp, east).normalize();
+
+        const forward = north.clone().multiplyScalar(Math.cos(flyYaw)).addScaledVector(east, -Math.sin(flyYaw)).normalize();
+        const right = new THREE.Vector3().crossVectors(forward, localUp).normalize();
+
+        if (keysPressed['KeyW'] || keysPressed['ArrowUp']) camera.position.addScaledVector(forward, walkSpeed);
+        if (keysPressed['KeyS'] || keysPressed['ArrowDown']) camera.position.addScaledVector(forward, -walkSpeed);
+        if (keysPressed['KeyA'] || keysPressed['ArrowLeft']) camera.position.addScaledVector(right, -walkSpeed);
+        if (keysPressed['KeyD'] || keysPressed['ArrowRight']) camera.position.addScaledVector(right, walkSpeed);
+
+        const newDir = camera.position.clone().normalize();
+        const groundH = Math.max(state.seaLevelOffset, evaluateTerrainHeight(newDir.x, newDir.y, newDir.z));
+        camera.position.copy(newDir).multiplyScalar(PLANET_RADIUS + groundH + 0.28);
+
+        // Orient camera along surface tangent + pitch
+        const lookDir = forward.clone().multiplyScalar(Math.cos(flyPitch)).addScaledVector(newDir, Math.sin(flyPitch)).normalize();
+        const camMat = new THREE.Matrix4().lookAt(camera.position, camera.position.clone().add(lookDir), newDir);
+        camera.quaternion.setFromRotationMatrix(camMat);
+      }
+    }
+
+    // =========================================================================
+    // 10. UI EVENT BINDINGS & TELEMETRY HUD
+    // =========================================================================
+    function toggleHudVisibility() {
+      state.hudVisible = !state.hudVisible;
+      const targets = [
+        document.getElementById('hud-top-left'),
+        document.getElementById('control-drawer'),
+        document.getElementById('hud-bottom')
+      ];
+      targets.forEach((el) => {
+        if (!el) return;
+        el.style.opacity = state.hudVisible ? '1' : '0';
+        el.style.pointerEvents = state.hudVisible ? 'auto' : 'none';
+      });
+    }
+
+    document.getElementById('btn-toggle-hud').addEventListener('click', toggleHudVisibility);
+
+    document.getElementById('btn-toggle-panel').addEventListener('click', () => {
+      state.panelOpen = !state.panelOpen;
+      const drawer = document.getElementById('control-drawer');
+      drawer.style.transform = state.panelOpen ? 'translateX(0)' : 'translateX(calc(100% + 2rem))';
+      drawer.style.opacity = state.panelOpen ? '1' : '0';
+    });
+
+    document.getElementById('btn-randomize').addEventListener('click', () => {
+      const newSeed = Math.floor(Math.random() * 9000) + 1000;
+      regeneratePlanet(newSeed, state.presetKey);
+    });
+
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.preset-btn').forEach((b) => {
+          b.className = 'preset-btn px-2.5 py-2 rounded-xl text-left text-xs font-medium bg-slate-800/50 hover:bg-slate-800 border border-slate-700/60 text-slate-300 transition cursor-pointer';
+        });
+        btn.className = 'preset-btn active px-2.5 py-2 rounded-xl text-left text-xs font-medium bg-sky-500/25 border border-sky-400/50 text-white transition cursor-pointer';
+        regeneratePlanet(state.seed, btn.dataset.preset);
+      });
+    });
+
+    document.getElementById('slider-sun-speed').addEventListener('input', (e) => {
+      state.sunSpeed = parseFloat(e.target.value);
+      document.getElementById('val-sun-speed').textContent = `${state.sunSpeed.toFixed(1)}x`;
+    });
+
+    document.getElementById('slider-sun-angle').addEventListener('input', (e) => {
+      const deg = parseFloat(e.target.value);
+      state.sunAngle = deg * (Math.PI / 180);
+      document.getElementById('val-sun-angle').textContent = `${Math.round(deg)}°`;
+      updateSunPosition();
+    });
+
+    document.getElementById('slider-ocean').addEventListener('input', (e) => {
+      state.seaLevelOffset = parseFloat(e.target.value);
+      document.getElementById('val-ocean').textContent = state.seaLevelOffset.toFixed(2);
+      oceanMesh.scale.setScalar((PLANET_RADIUS + state.seaLevelOffset) / PLANET_RADIUS);
+      rebuildTerrainGeometry();
+      populateFloraAndWaypoints();
+    });
+
+    document.getElementById('slider-clouds').addEventListener('input', (e) => {
+      state.cloudCoverage = parseFloat(e.target.value);
+      document.getElementById('val-clouds').textContent = `${Math.round(state.cloudCoverage * 100)}%`;
+      cloudMat.uniforms.uCoverage.value = state.cloudCoverage;
+    });
+
+    document.getElementById('slider-cosmos').addEventListener('input', (e) => {
+      state.cosmosIntensity = parseFloat(e.target.value);
+      document.getElementById('val-cosmos').textContent = `${state.cosmosIntensity.toFixed(2)}x`;
+      milkyWayMaterial.uniforms.uIntensity.value = state.cosmosIntensity;
+      starMat.uniforms.uIntensity.value = state.cosmosIntensity;
+      galaxyMaterials.forEach((m) => (m.uniforms.uIntensity.value = state.cosmosIntensity));
+    });
+
+    document.getElementById('slider-flora').addEventListener('input', (e) => {
+      state.floraDensity = parseFloat(e.target.value);
+      document.getElementById('val-flora').textContent = `${Math.round(state.floraDensity * 100)}%`;
+      applyFloraDensity();
+    });
+
+    document.getElementById('slider-fauna').addEventListener('input', (e) => {
+      state.faunaDensity = parseFloat(e.target.value);
+      document.getElementById('val-fauna').textContent = `${Math.round(state.faunaDensity * 100)}%`;
+      applyFaunaDensity();
+    });
+
+    document.querySelectorAll('.cam-mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setCameraMode(btn.dataset.cam));
+    });
+
+    document.getElementById('btn-follow-herd').addEventListener('click', () => {
+      const target = creatures.find((c) => c.type === 'herbivore' && c.mesh.visible);
+      if (target) {
+        followCreature(target);
+        const offset = target.dir.clone().multiplyScalar(1.3).add(new THREE.Vector3(0.5, 0.4, 0.5));
+        camera.position.copy(target.mesh.position).add(offset);
+      }
+    });
+
+    document.getElementById('btn-follow-bird').addEventListener('click', () => {
+      const target = creatures.find((c) => c.type === 'avian' && c.mesh.visible);
+      if (target) {
+        followCreature(target);
+        const offset = target.dir.clone().multiplyScalar(1.1).add(new THREE.Vector3(0.4, 0.35, 0.4));
+        camera.position.copy(target.mesh.position).add(offset);
+      }
+    });
+
+    document.getElementById('btn-follow-whale').addEventListener('click', () => {
+      const target = creatures.find((c) => c.type === 'marine' && c.mesh.visible);
+      if (target) {
+        followCreature(target);
+        const offset = target.dir.clone().multiplyScalar(1.5).add(new THREE.Vector3(0.5, 0.5, 0.5));
+        camera.position.copy(target.mesh.position).add(offset);
+      }
+    });
+
+    document.getElementById('btn-close-inspector').addEventListener('click', () => stopFollowingCreature(true));
+
+    // "Dive to Canopy" button smoothly descends into a lush forest near a herd
+    document.getElementById('btn-dive-forest').addEventListener('click', () => {
+      setCameraMode('orbit');
+      const spot = validLandSpots[0] || new THREE.Vector3(0.5, 0.4, 0.7).normalize();
+      const h = evaluateTerrainHeight(spot.x, spot.y, spot.z);
+      const surfacePt = spot.clone().multiplyScalar(PLANET_RADIUS + h);
+      const tangent = new THREE.Vector3(0, 1, 0).cross(spot).normalize();
+      const camDest = surfacePt.clone().addScaledVector(spot, 0.85).addScaledVector(tangent, -1.6);
+      cameraDiveTarget = {
+        pos: camDest,
+        target: surfacePt.clone().addScaledVector(spot, 0.25)
+      };
+    });
+
+    // Window Resize Handler
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      composer.setSize(window.innerWidth, window.innerHeight);
+      starMat.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+      galaxyMaterials.forEach((m) => (m.uniforms.uPixelRatio.value = renderer.getPixelRatio()));
+    });
+
+    // =========================================================================
+    // 11. INITIALIZE BIOSPHERE & MAIN RENDER LOOP
+    // =========================================================================
+    const clock = new THREE.Clock();
+    let frameCounter = 0;
+    let fpsTimer = 0;
+
+    function updateTelemetry(dt) {
+      frameCounter++;
+      fpsTimer += dt;
+      if (fpsTimer >= 0.4) {
+        const fps = Math.round(frameCounter / fpsTimer);
+        document.getElementById('telemetry-fps').textContent = `${fps} FPS`;
+        frameCounter = 0;
+        fpsTimer = 0;
+
+        const r = camera.position.length();
+        const dir = camera.position.clone().normalize();
+        const groundH = Math.max(state.seaLevelOffset, evaluateTerrainHeight(dir.x, dir.y, dir.z));
+        const altKm = Math.max(0.01, (r - (PLANET_RADIUS + groundH)) * 12.5);
+        document.getElementById('telemetry-alt').textContent =
+          altKm < 1.0 ? `ALT: ${Math.round(altKm * 1000)} m` : `ALT: ${altKm.toFixed(1)} km`;
+
+        let zone = 'ORBITAL SPACE';
+        if (altKm < 2.5) {
+          const elev = evaluateTerrainHeight(dir.x, dir.y, dir.z) - state.seaLevelOffset;
+          if (elev < 0) zone = 'PELAGIC OCEAN';
+          else if (elev < 0.08) zone = 'COASTAL SHORE';
+          else if (elev < 0.45) zone = 'VERDANT BIOSPHERE';
+          else zone = 'ALPINE PEAKS';
+        } else if (altKm < 18) {
+          zone = 'STRATOSPHERE';
+        }
+        document.getElementById('telemetry-biome').textContent = zone;
+      }
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, clock.getDelta());
+      const elapsed = clock.elapsedTime;
+
+      // Advance solar orbit if speed > 0
+      if (state.sunSpeed > 0) {
+        state.sunAngle = (state.sunAngle + dt * 0.06 * state.sunSpeed) % (Math.PI * 2);
+        updateSunPosition();
+        const deg = Math.round((state.sunAngle * 180) / Math.PI) % 360;
+        document.getElementById('slider-sun-angle').value = deg;
+        document.getElementById('val-sun-angle').textContent = `${deg}°`;
+      }
+
+      // Slowly orbit moon & rotate distant galaxies subtly
+      moonGroup.rotation.y = elapsed * 0.018;
+      moonMesh.rotation.y = elapsed * 0.04;
+      cloudMesh.rotation.y = elapsed * 0.0045;
+
+      // Update shaders
+      oceanMat.uniforms.uTime.value = elapsed;
+      cloudMat.uniforms.uTime.value = elapsed;
+      starMat.uniforms.uTime.value = elapsed;
+      milkyWayMaterial.uniforms.uTime.value = elapsed;
+      if (terrainMat.userData.shader) {
+        terrainMat.userData.shader.uniforms.uTime.value = elapsed;
+      }
+      floraMaterials.forEach((m) => {
+        if (m.userData.shader) m.userData.shader.uniforms.uTime.value = elapsed;
+      });
+
+      // Update animated fauna & camera navigation
+      updateFauna(dt, elapsed);
+      updateCameraNavigation(dt);
+      updateTelemetry(dt);
+
+      composer.render();
+    }
+
+    window.addEventListener('load', () => {
+      regeneratePlanet(state.seed, state.presetKey);
+      const loader = document.getElementById('loading-screen');
+      setTimeout(() => {
+        loader.style.opacity = '0';
+        loader.style.visibility = 'hidden';
+      }, 300);
+      animate();
+    });
+  </script>
+</body>
+</html>
